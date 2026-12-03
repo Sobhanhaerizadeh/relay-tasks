@@ -38,7 +38,7 @@ def create_task(
     db: Session = Depends(get_db),
 ):
     # owner_id kommt immer vom eingeloggten User, nie vom Frontend
-    new_task = Task(title=task.title, owner_id=current_user.user_id)
+    new_task = Task(**task.model_dump(), owner_id=current_user.user_id)
     db.add(new_task)
     db.commit()
     db.refresh(new_task)

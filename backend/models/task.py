@@ -1,8 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from sqlalchemy import ForeignKey, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
-
 
 class Task(Base):
     __tablename__ = "tasks"
@@ -14,3 +13,5 @@ class Task(Base):
     status: Mapped[str] = mapped_column(default="open")
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.user_id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    priority: Mapped[str] = mapped_column(default="medium", server_default="medium")
+    due_date: Mapped[date | None]

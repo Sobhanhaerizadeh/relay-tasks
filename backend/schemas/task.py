@@ -1,8 +1,17 @@
-from pydantic import BaseModel, ConfigDict
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+# Nur diese drei Werte sind erlaubt
+Priority = Literal["low", "medium", "high"]
 
 
 class TaskCreate(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    priority: Priority = "medium"
+    due_date: date | None = None
 
 
 class TaskOut(BaseModel):
@@ -10,5 +19,9 @@ class TaskOut(BaseModel):
 
     task_id: int
     title: str
+    description: str | None
     status: str
+    priority: Priority
+    due_date: date | None
     owner_id: int
+    created_at: datetime
