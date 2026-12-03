@@ -10,3 +10,4 @@ class LoginResponse(BaseModel):
 
 class MeResponse(BaseModel):
     email: str = Field(..., example="user@example.com")
+    is_admin: bool = Field(..., example=False)

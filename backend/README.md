@@ -64,3 +64,10 @@ uvicorn main:app --reload
 
 Die API läuft jetzt unter `http://localhost:8000`.
 Die interaktive Swagger-Dokumentation findest du unter `http://localhost:8000/docs`.
+
+
+**Admin-Rechte vergeben:** Nur Admins dürfen Aufgaben bearbeiten und löschen. So machst du einen registrierten User zum Admin:
+```bash
+python make_admin.py <email>
+```
+Mehrmals ausführen schadet nicht. Einen API-Endpunkt dafür gibt es absichtlich nicht.
