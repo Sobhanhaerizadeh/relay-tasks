@@ -40,7 +40,24 @@ venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### Schritt 4: Server starten
+### Schritt 4: Datenbank einrichten
+Die Tabellen werden mit **Alembic** angelegt und geändert, nicht mehr beim Serverstart.
+```bash
+alembic upgrade head
+```
+Das legt `relay.db` an bzw. bringt sie auf den neuesten Stand. **Nach jedem `git pull` einmal ausführen.**
+
+> Du hast schon eine `relay.db` aus der Zeit vor Alembic? Dann einmalig
+> `alembic stamp head` ausführen (oder `relay.db` löschen) — sonst meldet
+> `upgrade` „table users already exists“.
+
+**Modell geändert?** Dann im selben PR eine Migration anlegen und die erzeugte Datei in `migrations/versions/` durchlesen:
+```bash
+alembic revision --autogenerate -m "kurze beschreibung"
+alembic upgrade head
+```
+
+### Schritt 5: Server starten
 ```bash
 uvicorn main:app --reload
 ```
