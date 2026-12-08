@@ -56,12 +56,12 @@ const statusDots: Record<TaskStatus, string> = {
 }
 
 const inputClass =
-    'w-full rounded-xl border border-gray-800 bg-gray-950/60 px-4 py-3 text-white placeholder:text-gray-500 transition focus:border-green-500 focus:outline-none focus:ring-4 focus:ring-green-500/10'
+    'w-full rounded-xl border border-gray-800 bg-gray-950/60 px-4 py-3 text-white placeholder:text-gray-500 transition focus:border-sky-500 focus:outline-none focus:ring-4 focus:ring-sky-500/10'
 
 const labelClass = 'text-sm font-medium text-gray-300'
 
 const choiceClass =
-    'flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500/50'
+    'flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50'
 
 const choiceIdle = 'border-gray-800 text-gray-400 hover:border-gray-700 hover:bg-gray-800/50 hover:text-white'
 
@@ -112,7 +112,7 @@ function TaskModal({ onClose, onSave, initialTask }: TaskModalProps) {
                         type="button"
                         onClick={onClose}
                         aria-label="Schließen"
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-gray-400 transition hover:bg-gray-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500/50"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-gray-400 transition hover:bg-gray-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50"
                     >
                         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
                             <path d="M18 6 6 18M6 6l12 12" />
@@ -208,7 +208,7 @@ function TaskModal({ onClose, onSave, initialTask }: TaskModalProps) {
                         </button>
                         <button
                             type="submit"
-                            className="flex-1 rounded-xl bg-green-500 py-3 text-sm font-semibold text-gray-950 shadow-lg shadow-green-500/20 transition hover:bg-green-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-green-500/30"
+                            className="flex-1 rounded-xl bg-sky-500 py-3 text-sm font-semibold text-gray-950 shadow-lg shadow-sky-500/20 transition hover:bg-sky-400 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-500/30"
                         >
                             {isEdit ? 'Änderungen speichern' : 'Aufgabe erstellen'}
                         </button>
