@@ -1,11 +1,10 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
-from core.dependencies import get_current_user
+from core.dependencies import get_current_user, require_admin
 from database import get_db
 from models import Task, User
-from schemas.task import TaskCreate, TaskOut
+from schemas.task import TaskCreate, TaskUpdate, TaskOut
 
 
 router = APIRouter(
@@ -43,3 +42,43 @@ def create_task(
     db.commit()
     db.refresh(new_task)
     return new_task
+
+@router.patch(
+    "/{task_id}",
+    response_model=TaskOut,
+    summary="Task bearbeiten (nur Admins)"
+)
+def update_task(
+    task_id: int,
+    changes: TaskUpdate,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+
+    for key, value in changes.model_dump(exclude_unset=True).items():
+        setattr(task, key, value)
+
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+@router.delete(
+    "/{task_id}",
+    status_code=204,
+    summary="Task löschen (nur Admins)"
+)
+def delete_task(
+    task_id: int,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+
+    db.delete(task)
+    db.commit()
