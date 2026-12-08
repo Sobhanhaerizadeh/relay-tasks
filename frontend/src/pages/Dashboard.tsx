@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import TaskModal, { type Task } from '../components/TaskModal'
-import { createTask, getTasks, type ApiTask } from '../services/api'
+import { createTask, deleteTask, getMe, getTasks, updateTask, type ApiTask } from '../services/api'
 
 // Status: Text, Farbe des Badges und Farbe des Punkts
 const statusLabels: Record<string, string> = {
@@ -72,16 +72,69 @@ function CalendarIcon() {
     )
 }
 
+function PencilIcon() {
+    return (
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+    )
+}
+
+function TrashIcon() {
+    return (
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 6h18" />
+            <path d="M8 6V4h8v2" />
+            <path d="M19 6l-1 14H6L5 6" />
+            <path d="M10 11v6M14 11v6" />
+        </svg>
+    )
+}
+
+function PlusIcon() {
+    return (
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+        </svg>
+    )
+}
+
+function LogoutIcon() {
+    return (
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <path d="M16 17l5-5-5-5M21 12H9" />
+        </svg>
+    )
+}
+
+
+const iconButton =
+    'inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gray-800 bg-gray-900 text-gray-400 transition-all duration-150 active:scale-90 focus-visible:outline-none focus-visible:ring-2'
+
+
+const primaryButton =
+    'inline-flex items-center gap-2 rounded-xl bg-green-500 px-4 py-2.5 text-sm font-semibold text-gray-950 shadow-lg shadow-green-500/20 transition-all duration-200 hover:bg-green-400 hover:shadow-green-500/30 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-green-500/30'
+
+const secondaryButton =
+    'inline-flex items-center gap-2 rounded-xl border border-gray-800 px-4 py-2.5 text-sm font-medium text-gray-300 transition-all duration-200 hover:border-gray-600 hover:bg-gray-800/60 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500/50'
+
 function Dashboard() {
     const [showModal, setShowModal] = useState(false)
     const [tasks, setTasks] = useState<ApiTask[]>([])
     const [error, setError] = useState('')
-
+    const [isAdmin, setIsAdmin] = useState(false)
+    const [editingTask, setEditingTask] = useState<ApiTask | null>(null)
     // Beim Öffnen: alle Aufgaben vom Backend laden
     useEffect(() => {
         getTasks()
             .then(setTasks)
             .catch(() => setError('Aufgaben konnten nicht geladen werden. Bitte neu einloggen.'))
+
+        getMe()
+            .then((me) => setIsAdmin(me.is_admin))
+            .catch(() => setIsAdmin(false))
     }, [])
 
     function handleLogout() {
@@ -89,19 +142,54 @@ function Dashboard() {
         window.location.href = '/login'
     }
 
-    // Neue Aufgabe mit allen Feldern im Backend speichern
+    // Speichern: bearbeiten (wenn editingTask gesetzt) oder neu anlegen
     async function handleSaveTask(task: Task) {
         try {
-            const newTask = await createTask({
-                title: task.title,
-                description: task.description || null,
-                priority: task.priority,
-                due_date: task.dueDate,
-            })
-            setTasks((prev) => [newTask, ...prev])
-            setShowModal(false)
-        } catch {
-            setError('Aufgabe konnte nicht gespeichert werden.')
+            if (editingTask) {
+                const updated = await updateTask(editingTask.task_id, {
+                    title: task.title,
+                    description: task.description || null,
+                    priority: task.priority,
+                    due_date: task.dueDate,
+                    status: task.status,
+                })
+                setTasks((prev) => prev.map((t) => (t.task_id === updated.task_id ? updated : t)))
+            } else {
+                const newTask = await createTask({
+                    title: task.title,
+                    description: task.description || null,
+                    priority: task.priority,
+                    due_date: task.dueDate,
+                })
+                setTasks((prev) => [newTask, ...prev])
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Aufgabe konnte nicht gespeichert werden.')
+        } finally {
+            closeModal()
+        }
+    }
+
+    // Bearbeiten-Button: Aufgabe merken und Formular öffnen
+    function handleEdit(task: ApiTask) {
+        setEditingTask(task)
+        setShowModal(true)
+    }
+
+    // Formular schließen und "Bearbeiten" vergessen
+    function closeModal() {
+        setShowModal(false)
+        setEditingTask(null)
+    }
+
+    // Aufgabe löschen
+    async function handleDelete(id: number) {
+        if (!confirm('Aufgabe wirklich löschen?')) return
+        try {
+            await deleteTask(id)
+            setTasks((prev) => prev.filter((t) => t.task_id !== id))
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Aufgabe konnte nicht gelöscht werden.')
         }
     }
 
@@ -119,7 +207,14 @@ function Dashboard() {
                 {/* Kopfzeile: Titel + Zähler links, Buttons rechts */}
                 <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
                     <div>
-                        <h1 className="text-white text-3xl font-bold tracking-tight">Dashboard</h1>
+                        <div className="flex items-center gap-3">
+                            <h1 className="text-white text-3xl font-bold tracking-tight">Dashboard</h1>
+                            {isAdmin && (
+                                <span className="rounded-full bg-green-500/10 px-2.5 py-1 text-xs font-semibold text-green-300 ring-1 ring-inset ring-green-500/30">
+                                    👑 Admin
+                                </span>
+                            )}
+                        </div>
                         <p className="mt-1 text-sm text-gray-400">
                             {tasks.length} {tasks.length === 1 ? 'Aufgabe' : 'Aufgaben'}
                             {overdueCount > 0 && (
@@ -129,15 +224,13 @@ function Dashboard() {
                     </div>
                     <div className="flex items-center gap-2">
                         {tasks.length > 0 && (
-                            <button
-                                onClick={() => setShowModal(true)}
-                                className="bg-green-500 hover:bg-green-400 text-gray-950 font-semibold text-sm py-2.5 px-4 rounded-xl shadow-lg shadow-green-500/20 transition-all duration-200 active:scale-95">
-                                + Neue Aufgabe
+                            <button onClick={() => setShowModal(true)} className={primaryButton}>
+                                <PlusIcon />
+                                Neue Aufgabe
                             </button>
                         )}
-                        <button
-                            onClick={handleLogout}
-                            className="text-gray-300 hover:text-white hover:bg-gray-800 border border-gray-800 font-medium text-sm py-2.5 px-4 rounded-xl transition-all duration-200">
+                        <button onClick={handleLogout} className={secondaryButton}>
+                            <LogoutIcon />
                             Logout
                         </button>
                     </div>
@@ -154,11 +247,9 @@ function Dashboard() {
                         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-green-500/10 text-2xl">📋</div>
                         <p className="text-white font-semibold mb-1">Noch keine Aufgaben</p>
                         <p className="text-gray-500 text-sm mb-6">Leg die erste an, damit das Team loslegen kann.</p>
-                        <button
-                            onClick={() => setShowModal(true)}
-                            className="bg-green-500 hover:bg-green-400 text-gray-950 font-semibold text-sm py-2.5 px-5 rounded-xl shadow-lg shadow-green-500/20 transition-all duration-200 active:scale-95"
-                        >
-                            + Erste Aufgabe erstellen
+                        <button onClick={() => setShowModal(true)} className={primaryButton}>
+                            <PlusIcon />
+                            Erste Aufgabe erstellen
                         </button>
                     </div>
                 ) : (
@@ -168,10 +259,10 @@ function Dashboard() {
                                 key={task.task_id}
                                 className="group relative overflow-hidden rounded-2xl border border-gray-800 bg-gray-900/60 p-5 pl-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-gray-700 hover:bg-gray-900 hover:shadow-xl hover:shadow-black/30"
                             >
-                                
+
                                 <span className={`absolute left-0 top-0 h-full w-1 ${priorityAccents[task.priority]}`} />
 
-                                
+
                                 <div className="flex items-start justify-between gap-4">
                                     <h2 className="text-white font-semibold leading-snug break-words min-w-0">{task.title}</h2>
                                     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${statusColors[task.status] ?? 'bg-gray-400/10 text-gray-300 ring-gray-400/20'}`}>
@@ -184,7 +275,7 @@ function Dashboard() {
                                     <p className="mt-2 text-sm leading-relaxed text-gray-400 line-clamp-2">{task.description}</p>
                                 )}
 
-                               
+
                                 <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-800/80 pt-3">
                                     <span className={`rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${priorityColors[task.priority]}`}>
                                         {priorityLabels[task.priority]}
@@ -200,7 +291,32 @@ function Dashboard() {
                                         </span>
                                     )}
 
-                                    <span className="ml-auto font-mono text-xs text-gray-600">#{task.task_id}</span>
+                                    <div className="ml-auto flex items-center gap-3">
+                                        {}
+                                        {isAdmin && (
+                                            <div className="flex items-center gap-1.5 transition-opacity duration-200 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleEdit(task)}
+                                                    title="Bearbeiten"
+                                                    aria-label={`Aufgabe #${task.task_id} bearbeiten`}
+                                                    className={`${iconButton} hover:border-gray-600 hover:bg-gray-800 hover:text-white focus-visible:ring-green-500/50`}
+                                                >
+                                                    <PencilIcon />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDelete(task.task_id)}
+                                                    title="Löschen"
+                                                    aria-label={`Aufgabe #${task.task_id} löschen`}
+                                                    className={`${iconButton} hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300 focus-visible:ring-rose-500/50`}
+                                                >
+                                                    <TrashIcon />
+                                                </button>
+                                            </div>
+                                        )}
+                                        <span className="font-mono text-xs text-gray-600">#{task.task_id}</span>
+                                    </div>
                                 </div>
                             </li>
                         ))}
@@ -209,7 +325,11 @@ function Dashboard() {
             </div>
 
             {showModal && (
-                <TaskModal onClose={() => setShowModal(false)} onSave={handleSaveTask} />
+                <TaskModal
+                    initialTask={editingTask ?? undefined}
+                    onClose={closeModal}
+                    onSave={handleSaveTask}
+                />
             )}
         </div>
     )
