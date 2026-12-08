@@ -7,7 +7,7 @@ export interface Task {
     title: string
     description: string
     priority: Priority
-    dueDate: string
+    dueDate: string | null
     createdAt: string
 }
 
@@ -42,7 +42,7 @@ function TaskModal({ onClose, onSave }: TaskModalProps) {
             title: title.trim(),
             description: description.trim(),
             priority,
-            dueDate: dueDate || new Date().toISOString(),
+            dueDate: dueDate || null,
             createdAt: new Date().toISOString(),
         })
     }

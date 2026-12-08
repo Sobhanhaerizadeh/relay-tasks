@@ -24,6 +24,18 @@ export type ApiTask = {
   title: string
   status: string
   owner_id: number
+  description: string | null
+  priority: 'low' | 'medium' | 'high'
+  due_date: string | null
+  created_at: string
+}
+
+// Das schickt das Frontend beim Erstellen
+export type NewTask = {
+  title: string
+  description: string | null
+  priority: 'low' | 'medium' | 'high'
+  due_date: string | null
 }
 
 // Token aus dem localStorage mitschicken
@@ -40,11 +52,11 @@ export async function getTasks(): Promise<ApiTask[]> {
   return response.json()
 }
 
-export async function createTask(title: string): Promise<ApiTask> {
+export async function createTask(task: NewTask): Promise<ApiTask> {
   const response = await fetch(`${BASE_URL}/tasks/`, {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({ title })
+    body: JSON.stringify(task)
   })
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
   return response.json()
