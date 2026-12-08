@@ -120,12 +120,18 @@ const primaryButton =
 const secondaryButton =
     'inline-flex items-center gap-2 rounded-xl border border-gray-800 px-4 py-2.5 text-sm font-medium text-gray-300 transition-all duration-200 hover:border-gray-600 hover:bg-gray-800/60 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500/50'
 
+// Textknöpfe in der Auswahl-Leiste ("Alle auswählen", "Abbrechen")
+const barButton =
+    'whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium text-gray-300 transition hover:bg-gray-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500/50 sm:px-3'
+
 function Dashboard() {
     const [showModal, setShowModal] = useState(false)
     const [tasks, setTasks] = useState<ApiTask[]>([])
     const [error, setError] = useState('')
     const [isAdmin, setIsAdmin] = useState(false)
     const [editingTask, setEditingTask] = useState<ApiTask | null>(null)
+    const [selected, setSelected] = useState<Set<number>>(new Set())
+
     // Beim Öffnen: alle Aufgaben vom Backend laden
     useEffect(() => {
         getTasks()
@@ -188,8 +194,42 @@ function Dashboard() {
         try {
             await deleteTask(id)
             setTasks((prev) => prev.filter((t) => t.task_id !== id))
+            setSelected((prev) => { const next = new Set(prev); next.delete(id); return next })
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Aufgabe konnte nicht gelöscht werden.')
+        }
+    }
+
+
+    function toggleSelect(id: number) {
+        setSelected((prev) => {
+            const next = new Set(prev)
+            if (next.has(id)) next.delete(id)
+            else next.add(id)
+            return next
+        })
+    }
+
+    function selectAll() {
+        setSelected(new Set(tasks.map((t) => t.task_id)))
+    }
+
+    function clearSelection() {
+        setSelected(new Set())
+    }
+
+    // Alle ausgewählten Aufgaben löschen
+    async function handleDeleteSelected() {
+        const ids = [...selected]
+        if (!confirm(`${ids.length} Aufgaben wirklich löschen?`)) return
+
+        const results = await Promise.allSettled(ids.map((id) => deleteTask(id)))
+        const deleted = ids.filter((_, i) => results[i].status === 'fulfilled')
+
+        setTasks((prev) => prev.filter((t) => !deleted.includes(t.task_id)))
+        clearSelection()
+        if (deleted.length < ids.length) {
+            setError(`${ids.length - deleted.length} Aufgabe(n) konnten nicht gelöscht werden.`)
         }
     }
 
@@ -257,14 +297,32 @@ function Dashboard() {
                         {tasks.map((task) => (
                             <li
                                 key={task.task_id}
-                                className="group relative overflow-hidden rounded-2xl border border-gray-800 bg-gray-900/60 p-5 pl-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-gray-700 hover:bg-gray-900 hover:shadow-xl hover:shadow-black/30"
+                                // Admin klickt irgendwo auf die Karte → auswählen (außer auf Checkbox und Buttons, die machen ihr eigenes Ding)
+                                onClick={(e) => {
+                                    if (isAdmin && !(e.target as HTMLElement).closest('button, input')) {
+                                        toggleSelect(task.task_id)
+                                    }
+                                }}
+                                className={`group relative overflow-hidden rounded-2xl border p-5 pl-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-black/30 ${isAdmin ? 'cursor-pointer select-none' : ''} ${selected.has(task.task_id)
+                                    ? 'border-green-500/60 bg-green-500/5 ring-1 ring-green-500/30'
+                                    : 'border-gray-800 bg-gray-900/60 hover:border-gray-700 hover:bg-gray-900'}`}
                             >
-
                                 <span className={`absolute left-0 top-0 h-full w-1 ${priorityAccents[task.priority]}`} />
 
 
                                 <div className="flex items-start justify-between gap-4">
-                                    <h2 className="text-white font-semibold leading-snug break-words min-w-0">{task.title}</h2>
+                                    <div className="flex min-w-0 items-start gap-3">
+                                        {isAdmin && (
+                                            <input
+                                                type="checkbox"
+                                                checked={selected.has(task.task_id)}
+                                                onChange={() => toggleSelect(task.task_id)}
+                                                aria-label={`Aufgabe #${task.task_id} auswählen`}
+                                                className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-green-500"
+                                            />
+                                        )}
+                                        <h2 className="text-white font-semibold leading-snug break-words min-w-0">{task.title}</h2>
+                                    </div>
                                     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${statusColors[task.status] ?? 'bg-gray-400/10 text-gray-300 ring-gray-400/20'}`}>
                                         <span className={`h-1.5 w-1.5 rounded-full ${statusDots[task.status] ?? 'bg-gray-400'}`} />
                                         {statusLabels[task.status] ?? task.status}
@@ -292,7 +350,6 @@ function Dashboard() {
                                     )}
 
                                     <div className="ml-auto flex items-center gap-3">
-                                        {}
                                         {isAdmin && (
                                             <div className="flex items-center gap-1.5 transition-opacity duration-200 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                                                 <button
@@ -321,6 +378,42 @@ function Dashboard() {
                             </li>
                         ))}
                     </ul>
+                )}
+
+                {/* Leiste unten: erscheint, sobald etwas ausgewählt ist */}
+                {selected.size > 0 && (
+                    <>
+                        {/* Platzhalter, damit die Leiste die letzte Karte nicht verdeckt */}
+                        <div className="h-24" aria-hidden="true" />
+
+                        {/* Handy: volle Breite, kurze Texte · ab sm: schwebende Leiste in der Mitte */}
+                        <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-3 sm:bottom-6 sm:px-4">
+                            <div className="flex w-full max-w-md items-center gap-1 rounded-2xl border border-gray-800 bg-gray-900/90 p-1.5 pl-3 shadow-2xl shadow-black/50 backdrop-blur sm:w-auto sm:max-w-none sm:p-2 sm:pl-4">
+                                <span className="whitespace-nowrap text-sm font-semibold text-white">{selected.size} ausgewählt</span>
+                                <span className="mx-2 hidden h-5 w-px bg-gray-800 sm:block" />
+
+                                <div className="ml-auto flex items-center gap-1 sm:ml-0">
+                                    {selected.size < tasks.length && (
+                                        <button type="button" onClick={selectAll} className={barButton}>
+                                            <span className="sm:hidden">Alle</span>
+                                            <span className="hidden sm:inline">Alle auswählen</span>
+                                        </button>
+                                    )}
+                                    <button type="button" onClick={clearSelection} className={barButton}>
+                                        Abbrechen
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleDeleteSelected}
+                                        className="ml-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-rose-500 px-3 py-2 text-sm font-semibold text-white shadow-lg shadow-rose-500/20 transition hover:bg-rose-400 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500/30 sm:gap-2 sm:px-4"
+                                    >
+                                        <TrashIcon />
+                                        Löschen
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </>
                 )}
             </div>
 
