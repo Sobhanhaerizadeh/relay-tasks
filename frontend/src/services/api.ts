@@ -18,11 +18,13 @@ export async function registerUser(email: string, password: string) {
   return response
 }
 
+export type TaskStatus = 'open' | 'in_progress' | 'done'
+
 // So sieht eine Aufgabe aus, die das Backend schickt
 export type ApiTask = {
   task_id: number
   title: string
-  status: string
+  status: TaskStatus
   owner_id: number
   description: string | null
   priority: 'low' | 'medium' | 'high'
@@ -60,4 +62,39 @@ export async function createTask(task: NewTask): Promise<ApiTask> {
   })
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
   return response.json()
+}
+
+
+export type Me = {
+  email: string
+  is_admin: boolean
+}
+
+export async function getMe(): Promise<Me> {
+  const response = await fetch(`${BASE_URL}/me`, { headers: authHeaders() })
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+export type TaskChanges = Partial<NewTask> & { status?: TaskStatus }
+
+export async function updateTask(id: number, changes: TaskChanges): Promise<ApiTask> {
+  const response = await fetch(`${BASE_URL}/tasks/${id}`, {
+    method: 'PATCH',
+    headers: authHeaders(),
+    body: JSON.stringify(changes)
+  })
+  if (response.status === 403) throw new Error('Nur Admins dürfen das')
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+export async function deleteTask(id: number): Promise<void> {
+  const response = await fetch(`${BASE_URL}/tasks/${id}`, {
+    method: 'DELETE',
+    headers: authHeaders()
+  })
+  if (response.status === 403) throw new Error('Nur Admins dürfen das')
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+
 }
