@@ -21,14 +21,17 @@ function Login() {
             setError(newErrors);
             return;
         }
-        
-            const response = await loginUser(email, password)
+
+        const response = await loginUser(email, password);
+        const data = await response.json();
 
         if (response.ok) {
-            localStorage.setItem('token', 'fake-token');
+            localStorage.setItem('token', data.access_token);
             window.location.href = '/dashboard';
+        } else if (response.status === 429) {
+            setError(['Zu viele Versuche. Bitte versuche es später erneut.']);
         } else {
-            setError(['Ungültige E-Mail oder Passwort!']);
+            setError([typeof data.detail === 'string' ? data.detail : 'Login fehlgeschlagen']);
         }
     }
 
