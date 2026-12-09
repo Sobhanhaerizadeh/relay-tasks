@@ -48,8 +48,20 @@ function authHeaders() {
   }
 }
 
+// Abgelaufenes oder ungültiges Token → raus und zum Login
+function checkAuth(response: Response)
+{
+    if (response.status === 401)
+    {
+      localStorage.removeItem('token')
+      window.location.href = ('/login')
+      throw new Error('Sitzung abgelaufen. Bitte erneut einloggen.')
+    }
+}
+
 export async function getTasks(): Promise<ApiTask[]> {
   const response = await fetch(`${BASE_URL}/tasks/`, { headers: authHeaders() })
+  checkAuth(response)
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
   return response.json()
 }
@@ -60,6 +72,7 @@ export async function createTask(task: NewTask): Promise<ApiTask> {
     headers: authHeaders(),
     body: JSON.stringify(task)
   })
+  checkAuth(response)
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
   return response.json()
 }
@@ -72,6 +85,7 @@ export type Me = {
 
 export async function getMe(): Promise<Me> {
   const response = await fetch(`${BASE_URL}/me`, { headers: authHeaders() })
+  checkAuth(response)
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
   return response.json()
 }
@@ -84,6 +98,7 @@ export async function updateTask(id: number, changes: TaskChanges): Promise<ApiT
     headers: authHeaders(),
     body: JSON.stringify(changes)
   })
+  checkAuth(response)
   if (response.status === 403) throw new Error('Nur Admins dürfen das')
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
   return response.json()
@@ -94,6 +109,7 @@ export async function deleteTask(id: number): Promise<void> {
     method: 'DELETE',
     headers: authHeaders()
   })
+  checkAuth(response)
   if (response.status === 403) throw new Error('Nur Admins dürfen das')
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
 
