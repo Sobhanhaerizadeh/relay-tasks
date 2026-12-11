@@ -79,6 +79,7 @@ export async function createTask(task: NewTask): Promise<ApiTask> {
 
 
 export type Me = {
+  user_id: number
   email: string
   is_admin: boolean
 }
@@ -115,7 +116,7 @@ export async function deleteTask(id: number): Promise<void> {
 
 }
 
-export type ProjectStatus = 'pending' | 'approved' | 'rejected'
+export type ProjectStatus = 'pending' | 'approved' | 'rejected' | 'inactive'
 
 export type ApiProject = {
   project_id: number
@@ -161,3 +162,50 @@ async function decideProject(id: number, action: 'approve' | 'reject'): Promise<
 
 export const approveProject = (id: number) => decideProject(id, 'approve')
 export const rejectProject = (id: number) => decideProject(id, 'reject')
+
+export type ProjectChanges = {
+  project_name?: string
+  description?: string | null
+}
+
+export async function updateProject(id: number, changes: ProjectChanges): Promise<ApiProject> {
+  const response = await fetch(`${BASE_URL}/projects/${id}`, {
+    method: 'PATCH',
+    headers: authHeaders(),
+    body: JSON.stringify(changes)
+  })
+  checkAuth(response)
+  if (response.status === 403) throw new Error('Du darfst dieses Projekt nicht bearbeiten')
+  if (response.status === 409) throw new Error('Das Projekt ist schon entschieden und kann nicht mehr bearbeitet werden')
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+export async function deleteProject(id: number): Promise<void> {
+  const response = await fetch(`${BASE_URL}/projects/${id}`, {
+    method: 'DELETE',
+    headers: authHeaders()
+  })
+  checkAuth(response)
+  if (response.status === 403) throw new Error('Du darfst dieses Projekt nicht löschen')
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+}
+
+
+// Deaktivieren oder wieder aktivieren
+async function toggleProject(id: number, action: 'deactivate' | 'activate'): Promise<ApiProject> {
+  const response = await fetch(`${BASE_URL}/projects/${id}/${action}`, {
+    method: 'POST',
+    headers: authHeaders()
+  })
+  checkAuth(response)
+  if (response.status === 403) throw new Error('Nur Admin oder Owner dürfen das')
+  if (response.status === 409) {
+    throw new Error(action === 'deactivate' ? 'Nur aktive Projekte können deaktiviert werden' : 'Das Projekt ist nicht deaktiviert')
+  }
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+export const deactivateProject = (id: number) => toggleProject(id, 'deactivate')
+export const activateProject = (id: number) => toggleProject(id, 'activate')

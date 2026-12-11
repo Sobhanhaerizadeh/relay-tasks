@@ -1,29 +1,48 @@
 import { useEffect, useState } from 'react'
-import { approveProject, createProject, getProjects, rejectProject } from '../services/projects'
-import type { ApiProject, ProjectStatus } from '../services/api'
-import { FolderIcon, PlusIcon } from '../components/icons'
+import { activateProject, approveProject, createProject, deactivateProject, deleteProject, getMe, getProjects, rejectProject, updateProject } from '../services/projects'
+import type { ApiProject, Me, ProjectStatus } from '../services/api'
+import { FolderIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons'
 import ProjectModal from '../components/ProjectModal'
-import { getMe } from '../services/api'
 
 // Text und Farbe für jeden Status
 const statusInfo: Record<ProjectStatus, { label: string; badge: string }> = {
     pending: { label: 'Wartet auf Freigabe', badge: 'bg-amber-400/10 text-amber-300 ring-amber-400/30' },
     approved: { label: 'Aktiv', badge: 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/30' },
     rejected: { label: 'Abgelehnt', badge: 'bg-rose-500/10 text-rose-300 ring-rose-500/30' },
+    inactive: { label: 'Deaktiviert', badge: 'bg-gray-500/10 text-gray-300 ring-gray-500/30' },
 }
 
 function formatDate(date: string) {
     return new Date(date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
+// Wer darf was? Gleiche Regeln wie im Backend (#39)
+function permissions(project: ApiProject, me: Me | null) {
+    const isAdmin = me?.is_admin ?? false
+    const isOwner = me !== null && project.owner_id === me.user_id
+    return {
+        isOwner,
+        canApprove: isAdmin && (project.status === 'pending' || project.status === 'rejected'),
+        canReject: isAdmin && project.status === 'pending',
+        canEdit: isAdmin || (isOwner && project.status === 'pending'),
+        canDelete: isAdmin || (isOwner && (project.status === 'pending' || project.status === 'rejected')),
+        canDeactivate: (isAdmin || isOwner) && project.status === 'approved',
+        canActivate: (isAdmin || isOwner) && project.status === 'inactive',
+    }
+}
+
+const barButton =
+    'whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-medium text-gray-300 transition hover:bg-gray-800 hover:text-white sm:px-3'
+
 function Projects() {
     const [projects, setProjects] = useState<ApiProject[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
     const [showModal, setShowModal] = useState(false)
-    const [isAdmin, setIsAdmin] = useState(false)
+    const [me, setMe] = useState<Me | null>(null)
     const [busyId, setBusyId] = useState<number | null>(null)
-    
+    const [editing, setEditing] = useState<ApiProject | null>(null)
+    const [selected, setSelected] = useState<Set<number>>(new Set())
     // Beim Öffnen: alle Projekte laden
     useEffect(() => {
         getProjects()
@@ -32,11 +51,11 @@ function Projects() {
             .finally(() => setLoading(false))
     }, [])
 
-        // Prüfen, ob der eingeloggte Nutzer Admin ist
+    // Wer ist eingeloggt? (für die Buttons)
     useEffect(() => {
         getMe()
-            .then((me) => setIsAdmin(me.is_admin))
-            .catch(() => setIsAdmin(false))
+            .then(setMe)
+            .catch(() => setMe(null))
     }, [])
 
     // Neues Projekt anlegen und vorne in die Liste setzen
@@ -45,12 +64,78 @@ function Projects() {
         setProjects((prev) => [project, ...prev])
     }
 
-    // Admin entscheidet: Projekt genehmigen oder ablehnen
-    async function handleDecision(id: number, action: 'approve' | 'reject') {
+    // Geändertes Projekt speichern und in der Liste ersetzen
+    async function handleUpdate(name: string, description: string | null) {
+        if (!editing) return
+        const updated = await updateProject(editing.project_id, { project_name: name, description })
+        setProjects((prev) => prev.map((p) => (p.project_id === updated.project_id ? updated : p)))
+    }
+
+    // Projekt löschen, vorher nachfragen
+    async function handleDelete(project: ApiProject) {
+        const ok = confirm(
+            `„${project.project_name}“ wirklich löschen?\n\nAufgaben in diesem Projekt bleiben erhalten, sie verlieren nur ihr Projekt.`
+        )
+        if (!ok) return
+        setBusyId(project.project_id)
+        setError('')
+        try {
+            await deleteProject(project.project_id)
+            setProjects((prev) => prev.filter((p) => p.project_id !== project.project_id))
+            setSelected((prev) => { const next = new Set(prev); next.delete(project.project_id); return next })
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Löschen hat nicht geklappt.')
+        } finally {
+            setBusyId(null)
+        }
+    }
+
+
+    function toggleSelect(id: number) {
+        setSelected((prev) => {
+            const next = new Set(prev)
+            if (next.has(id)) next.delete(id)
+            else next.add(id)
+            return next
+        })
+    }
+
+
+    function selectAll() {
+        setSelected(new Set(deletableIds))
+    }
+
+
+    function clearSelection() {
+        setSelected(new Set())
+    }
+
+
+    async function handleDeleteSelected() {
+        const ids = [...selected]
+        const ok = confirm(
+            `${ids.length} ${ids.length === 1 ? 'Projekt' : 'Projekte'} wirklich löschen?\n\nAufgaben in diesen Projekten bleiben erhalten, sie verlieren nur ihr Projekt.`
+        )
+        if (!ok) return
+        setError('')
+
+        const results = await Promise.allSettled(ids.map((id) => deleteProject(id)))
+        const deleted = ids.filter((_, i) => results[i].status === 'fulfilled')
+
+        setProjects((prev) => prev.filter((p) => !deleted.includes(p.project_id)))
+        clearSelection()
+        if (deleted.length < ids.length) {
+            setError(`${ids.length - deleted.length} Projekt(e) konnten nicht gelöscht werden.`)
+        }
+    }
+
+    // Status ändern
+    async function handleDecision(id: number, action: 'approve' | 'reject' | 'deactivate' | 'activate') {
+        const run = { approve: approveProject, reject: rejectProject, deactivate: deactivateProject, activate: activateProject }[action]
         setBusyId(id)
         setError('')
         try {
-            const updated = action === 'approve' ? await approveProject(id) : await rejectProject(id)
+            const updated = await run(id)
             setProjects((prev) => prev.map((p) => (p.project_id === id ? updated : p)))
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Das hat nicht geklappt.')
@@ -60,6 +145,7 @@ function Projects() {
     }
 
     const pendingCount = projects.filter((p) => p.status === 'pending').length
+    const deletableIds = projects.filter((p) => permissions(p, me).canDelete).map((p) => p.project_id)
 
     return (
         <div className="mx-auto max-w-7xl">
@@ -101,49 +187,153 @@ function Projects() {
                 <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                     {projects.map((project) => {
                         const status = statusInfo[project.status]
+                        const can = permissions(project, me)
+                        const isSelected = selected.has(project.project_id)
                         return (
-                            <li key={project.project_id} className="flex flex-col rounded-2xl border border-white/5 bg-gray-900/50 p-5">
-                                <div className="flex items-start justify-between gap-3">
-                                    <h2 className="min-w-0 break-words text-base font-semibold text-white">{project.project_name}</h2>
+                            <li
+                                key={project.project_id}
+                                // Karte anklicken → auswählen (außer auf Buttons und Häkchen)
+                                onClick={(e) => {
+                                    if (can.canDelete && !(e.target as HTMLElement).closest('button, input')) {
+                                        toggleSelect(project.project_id)
+                                    }
+                                }}
+                                className={`flex flex-col rounded-2xl border p-5 transition ${can.canDelete ? 'cursor-pointer select-none' : ''} ${isSelected
+                                    ? 'border-sky-400/60 bg-sky-500/10 ring-1 ring-sky-400/30'
+                                    : 'border-white/5 bg-gray-900/50'} ${project.status === 'inactive' ? 'opacity-70' : ''}`}
+                            >
+                                <div className="flex items-start gap-3">
+                                    {can.canDelete && (
+                                        <input
+                                            type="checkbox"
+                                            checked={isSelected}
+                                            onChange={() => toggleSelect(project.project_id)}
+                                            aria-label={`Projekt #${project.project_id} auswählen`}
+                                            className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-sky-500"
+                                        />
+                                    )}
+                                    <h2 className="min-w-0 flex-1 break-words text-base font-semibold text-white">{project.project_name}</h2>
                                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${status.badge}`}>
                                         {status.label}
                                     </span>
                                 </div>
+                                
                                 {project.description && (
                                     <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-gray-400">{project.description}</p>
                                 )}
 
-                                {isAdmin && project.status === 'pending' && (
+                                {(can.canApprove || can.canReject) && (
                                     <div className="mt-4 flex gap-2">
+                                        {can.canApprove && (
+                                            <button
+                                                type="button"
+                                                disabled={busyId === project.project_id}
+                                                onClick={() => handleDecision(project.project_id, 'approve')}
+                                                className="flex-1 rounded-lg bg-emerald-500/15 py-2 text-sm font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-500/30 transition hover:bg-emerald-500/25 disabled:opacity-50"
+                                            >
+                                                {project.status === 'rejected' ? 'Doch genehmigen' : 'Genehmigen'}
+                                            </button>
+                                        )}
+                                        {can.canReject && (
+                                            <button
+                                                type="button"
+                                                disabled={busyId === project.project_id}
+                                                onClick={() => handleDecision(project.project_id, 'reject')}
+                                                className="flex-1 rounded-lg py-2 text-sm font-semibold text-rose-300 ring-1 ring-inset ring-rose-500/30 transition hover:bg-rose-500/10 disabled:opacity-50"
+                                            >
+                                                Ablehnen
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+
+                                {(can.canDeactivate || can.canActivate) && (
+                                    <div className="mt-4">
                                         <button
                                             type="button"
                                             disabled={busyId === project.project_id}
-                                            onClick={() => handleDecision(project.project_id, 'approve')}
-                                            className="flex-1 rounded-lg bg-emerald-500/15 py-2 text-sm font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-500/30 transition hover:bg-emerald-500/25 disabled:opacity-50"
+                                            onClick={() => handleDecision(project.project_id, can.canActivate ? 'activate' : 'deactivate')}
+                                            className={`w-full rounded-lg py-2 text-sm font-semibold ring-1 ring-inset transition disabled:opacity-50 ${can.canActivate
+                                                ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30 hover:bg-emerald-500/25'
+                                                : 'text-gray-400 ring-white/10 hover:bg-white/5 hover:text-white'}`}
                                         >
-                                            Genehmigen
-                                        </button>
-                                        <button
-                                            type="button"
-                                            disabled={busyId === project.project_id}
-                                            onClick={() => handleDecision(project.project_id, 'reject')}
-                                            className="flex-1 rounded-lg py-2 text-sm font-semibold text-rose-300 ring-1 ring-inset ring-rose-500/30 transition hover:bg-rose-500/10 disabled:opacity-50"
-                                        >
-                                            Ablehnen
+                                            {can.canActivate ? 'Wieder aktivieren' : 'Deaktivieren'}
                                         </button>
                                     </div>
                                 )}
 
-                                <p className="mt-auto pt-4 text-xs text-gray-500">
-                                    Vorgeschlagen am {formatDate(project.created_at)}
-                                    <span className="font-mono text-gray-600"> · #{project.project_id}</span>
-                                </p>
+                                <div className="mt-auto flex items-center gap-1 pt-4 text-xs text-gray-500">
+                                    <p className="min-w-0 flex-1">
+                                        {can.isOwner ? 'Von dir vorgeschlagen am' : 'Vorgeschlagen am'} {formatDate(project.created_at)}
+                                        <span className="font-mono text-gray-600"> · #{project.project_id}</span>
+                                    </p>
+                                    {can.canEdit && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setEditing(project)}
+                                            aria-label="Projekt bearbeiten"
+                                            title="Bearbeiten"
+                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-white/5 hover:text-white"
+                                        >
+                                            <PencilIcon className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                    {can.canDelete && (
+                                        <button
+                                            type="button"
+                                            disabled={busyId === project.project_id}
+                                            onClick={() => handleDelete(project)}
+                                            aria-label="Projekt löschen"
+                                            title="Löschen"
+                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-gray-500 transition hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                                        >
+                                            <TrashIcon className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
                             </li>
                         )
                     })}
                 </ul>
             )}
-                        {showModal && <ProjectModal onClose={() => setShowModal(false)} onSave={handleCreate} />}
+
+            {selected.size > 0 && (
+                <>
+                    {/* Platzhalter, damit die Leiste den Inhalt nicht verdeckt */}
+                    <div className="h-24" aria-hidden="true" />
+
+                    <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center px-3 sm:bottom-6 sm:px-4 lg:pl-64">
+                        <div className="flex w-full max-w-md items-center gap-1 rounded-2xl border border-gray-800 bg-gray-900/90 p-1.5 pl-3 shadow-2xl shadow-black/50 backdrop-blur sm:w-auto sm:max-w-none sm:p-2 sm:pl-4">
+                            <span className="whitespace-nowrap text-sm font-semibold text-white">{selected.size} ausgewählt</span>
+                            <span className="mx-2 hidden h-5 w-px bg-gray-800 sm:block" />
+
+                            <div className="ml-auto flex items-center gap-1 sm:ml-0">
+                                {selected.size < deletableIds.length && (
+                                    <button type="button" onClick={selectAll} className={barButton}>
+                                        <span className="sm:hidden">Alle</span>
+                                        <span className="hidden sm:inline">Alle auswählen</span>
+                                    </button>
+                                )}
+                                <button type="button" onClick={clearSelection} className={barButton}>
+                                    Abbrechen
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleDeleteSelected}
+                                    className="ml-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-rose-500 px-3 py-2 text-sm font-semibold text-white shadow-lg shadow-rose-500/20 transition hover:bg-rose-400 active:scale-95 sm:gap-2 sm:px-4"
+                                >
+                                    <TrashIcon className="h-4 w-4" />
+                                    Löschen
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </>
+            )}
+            {showModal && <ProjectModal onClose={() => setShowModal(false)} onSave={handleCreate} />}
+            {editing && (
+                <ProjectModal initialProject={editing} onClose={() => setEditing(null)} onSave={handleUpdate} />
+            )}
         </div>
     )
 }

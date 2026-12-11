@@ -5,4 +5,7 @@ import * as mock from './projectsMock'
 const USE_MOCK = true
 
 const source = USE_MOCK ? mock : real
-export const { getProjects, createProject, approveProject, rejectProject } = source
+export const {
+  getMe, getProjects, createProject, approveProject, rejectProject, updateProject, deleteProject,
+  deactivateProject, activateProject
+} = source
