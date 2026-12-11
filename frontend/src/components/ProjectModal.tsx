@@ -1,16 +1,19 @@
 import { useState } from 'react'
+import type { ApiProject } from '../services/api'
 
 interface ProjectModalProps {
     onClose: () => void
     onSave: (name: string, description: string | null) => Promise<void>
+    initialProject?: ApiProject
 }
 
 const inputClass =
     'w-full rounded-xl border border-gray-800 bg-gray-950/60 px-4 py-3 text-white placeholder:text-gray-500 transition focus:border-sky-500 focus:outline-none focus:ring-4 focus:ring-sky-500/10'
 
-function ProjectModal({ onClose, onSave }: ProjectModalProps) {
-    const [name, setName] = useState('')
-    const [description, setDescription] = useState('')
+function ProjectModal({ onClose, onSave, initialProject }: ProjectModalProps) {
+    const isEdit = initialProject !== undefined
+    const [name, setName] = useState(initialProject?.project_name ?? '')
+    const [description, setDescription] = useState(initialProject?.description ?? '')
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
 
@@ -37,8 +40,12 @@ function ProjectModal({ onClose, onSave }: ProjectModalProps) {
             onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
         >
             <div className="w-full max-w-lg rounded-3xl border border-gray-800 bg-gray-900 p-7 shadow-2xl shadow-black/50">
-                <h2 className="text-2xl font-bold tracking-tight text-white">Neues Projekt</h2>
-                <p className="mt-1 text-sm text-gray-500">Ein Admin prüft deinen Vorschlag und gibt ihn frei.</p>
+                <h2 className="text-2xl font-bold tracking-tight text-white">
+                    {isEdit ? 'Projekt bearbeiten' : 'Neues Projekt'}
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                    {isEdit ? `#${initialProject.project_id} · Änderungen sieht das ganze Team` : 'Ein Admin prüft deinen Vorschlag und gibt ihn frei.'}
+                </p>
 
                 <form className="mt-6 flex flex-col gap-5" onSubmit={handleSubmit}>
                     <label className="flex flex-col gap-2">
@@ -81,7 +88,7 @@ function ProjectModal({ onClose, onSave }: ProjectModalProps) {
                             disabled={saving}
                             className="flex-1 rounded-xl bg-sky-500 py-3 text-sm font-semibold text-gray-950 shadow-lg shadow-sky-500/20 transition hover:bg-sky-400 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60"
                         >
-                            {saving ? 'Wird gespeichert …' : 'Vorschlagen'}
+                            {saving ? 'Wird gespeichert …' : isEdit ? 'Speichern' : 'Vorschlagen'}
                         </button>
                     </div>
                 </form>
