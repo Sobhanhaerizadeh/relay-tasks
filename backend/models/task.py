@@ -15,3 +15,10 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     priority: Mapped[str] = mapped_column(default="medium", server_default="medium")
     due_date: Mapped[date | None]
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.project_id"))
+
+
+class TaskAssignee(Base):
+    __tablename__ = "task_assignees"
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.task_id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
