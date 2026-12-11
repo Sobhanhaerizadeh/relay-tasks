@@ -116,7 +116,7 @@ export async function deleteTask(id: number): Promise<void> {
 
 }
 
-export type ProjectStatus = 'pending' | 'approved' | 'rejected'
+export type ProjectStatus = 'pending' | 'approved' | 'rejected' | 'inactive'
 
 export type ApiProject = {
   project_id: number
@@ -190,3 +190,22 @@ export async function deleteProject(id: number): Promise<void> {
   if (response.status === 403) throw new Error('Du darfst dieses Projekt nicht löschen')
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
 }
+
+
+// Deaktivieren oder wieder aktivieren
+async function toggleProject(id: number, action: 'deactivate' | 'activate'): Promise<ApiProject> {
+  const response = await fetch(`${BASE_URL}/projects/${id}/${action}`, {
+    method: 'POST',
+    headers: authHeaders()
+  })
+  checkAuth(response)
+  if (response.status === 403) throw new Error('Nur Admin oder Owner dürfen das')
+  if (response.status === 409) {
+    throw new Error(action === 'deactivate' ? 'Nur aktive Projekte können deaktiviert werden' : 'Das Projekt ist nicht deaktiviert')
+  }
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+export const deactivateProject = (id: number) => toggleProject(id, 'deactivate')
+export const activateProject = (id: number) => toggleProject(id, 'activate')

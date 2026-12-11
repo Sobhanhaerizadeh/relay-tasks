@@ -108,3 +108,18 @@ export async function deleteProject(id: number): Promise<void> {
     }
     projects = projects.filter((p) => p.project_id !== id)
 }
+
+
+// Deaktivieren (active = false) oder wieder aktivieren (active = true)
+async function setActive(id: number, active: boolean): Promise<ApiProject> {
+    await wait()
+    const project = find(id)
+    const isOwner = project.owner_id === me?.user_id
+    if (!me?.is_admin && !isOwner) throw new Error('Nur Admin oder Owner dürfen das')
+    if (active && project.status !== 'inactive') throw new Error('Das Projekt ist nicht deaktiviert')
+    if (!active && project.status !== 'approved') throw new Error('Nur aktive Projekte können deaktiviert werden')
+    return save({ ...project, status: active ? 'approved' : 'inactive' })
+}
+
+export const deactivateProject = (id: number) => setActive(id, false)
+export const activateProject = (id: number) => setActive(id, true)

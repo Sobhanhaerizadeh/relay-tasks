@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { approveProject, createProject, deleteProject, getMe, getProjects, rejectProject, updateProject } from '../services/projects'
+import { activateProject, approveProject, createProject, deactivateProject, deleteProject, getMe, getProjects, rejectProject, updateProject } from '../services/projects'
 import type { ApiProject, Me, ProjectStatus } from '../services/api'
 import { FolderIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons'
 import ProjectModal from '../components/ProjectModal'
@@ -9,6 +9,7 @@ const statusInfo: Record<ProjectStatus, { label: string; badge: string }> = {
     pending: { label: 'Wartet auf Freigabe', badge: 'bg-amber-400/10 text-amber-300 ring-amber-400/30' },
     approved: { label: 'Aktiv', badge: 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/30' },
     rejected: { label: 'Abgelehnt', badge: 'bg-rose-500/10 text-rose-300 ring-rose-500/30' },
+    inactive: { label: 'Deaktiviert', badge: 'bg-gray-500/10 text-gray-300 ring-gray-500/30' },
 }
 
 function formatDate(date: string) {
@@ -25,6 +26,8 @@ function permissions(project: ApiProject, me: Me | null) {
         canReject: isAdmin && project.status === 'pending',
         canEdit: isAdmin || (isOwner && project.status === 'pending'),
         canDelete: isAdmin || (isOwner && (project.status === 'pending' || project.status === 'rejected')),
+        canDeactivate: (isAdmin || isOwner) && project.status === 'approved',
+        canActivate: (isAdmin || isOwner) && project.status === 'inactive',
     }
 }
 
@@ -85,8 +88,8 @@ function Projects() {
 
 
     // Status ändern
-    async function handleDecision(id: number, action: 'approve' | 'reject') {
-        const run = { approve: approveProject, reject: rejectProject }[action]
+    async function handleDecision(id: number, action: 'approve' | 'reject' | 'deactivate' | 'activate') {
+        const run = { approve: approveProject, reject: rejectProject, deactivate: deactivateProject, activate: activateProject }[action]
         setBusyId(id)
         setError('')
         try {
@@ -143,7 +146,7 @@ function Projects() {
                         const status = statusInfo[project.status]
                         const can = permissions(project, me)
                         return (
-                            <li key={project.project_id} className="flex flex-col rounded-2xl border border-white/5 bg-gray-900/50 p-5">
+                            <li key={project.project_id} className={`flex flex-col rounded-2xl border border-white/5 bg-gray-900/50 p-5 ${project.status === 'inactive' ? 'opacity-70' : ''}`}>
                                 <div className="flex items-start justify-between gap-3">
                                     <h2 className="min-w-0 break-words text-base font-semibold text-white">{project.project_name}</h2>
                                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${status.badge}`}>
@@ -176,6 +179,21 @@ function Projects() {
                                                 Ablehnen
                                             </button>
                                         )}
+                                    </div>
+                                )}
+
+                                {(can.canDeactivate || can.canActivate) && (
+                                    <div className="mt-4">
+                                        <button
+                                            type="button"
+                                            disabled={busyId === project.project_id}
+                                            onClick={() => handleDecision(project.project_id, can.canActivate ? 'activate' : 'deactivate')}
+                                            className={`w-full rounded-lg py-2 text-sm font-semibold ring-1 ring-inset transition disabled:opacity-50 ${can.canActivate
+                                                ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30 hover:bg-emerald-500/25'
+                                                : 'text-gray-400 ring-white/10 hover:bg-white/5 hover:text-white'}`}
+                                        >
+                                            {can.canActivate ? 'Wieder aktivieren' : 'Deaktivieren'}
+                                        </button>
                                     </div>
                                 )}
 
