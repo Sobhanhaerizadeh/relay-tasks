@@ -114,3 +114,50 @@ export async function deleteTask(id: number): Promise<void> {
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
 
 }
+
+export type ProjectStatus = 'pending' | 'approved' | 'rejected'
+
+export type ApiProject = {
+  project_id: number
+  project_name: string
+  description: string | null
+  status: ProjectStatus
+  owner_id: number
+  approved_by: number | null
+  approved_at: string | null
+  created_at: string
+}
+
+export async function getProjects(): Promise<ApiProject[]> {
+  const response = await fetch(`${BASE_URL}/projects`, { headers: authHeaders() })
+  checkAuth(response)
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+export async function createProject(project_name: string, description: string | null): Promise<ApiProject> {
+  const response = await fetch(`${BASE_URL}/projects`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ project_name, description })
+  })
+  checkAuth(response)
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+// Genehmigen oder ablehnen: nur Admins, sonst 403
+async function decideProject(id: number, action: 'approve' | 'reject'): Promise<ApiProject> {
+  const response = await fetch(`${BASE_URL}/projects/${id}/${action}`, {
+    method: 'POST',
+    headers: authHeaders()
+  })
+  checkAuth(response)
+  if (response.status === 403) throw new Error('Nur Admins dürfen das')
+  if (response.status === 409) throw new Error('Über dieses Projekt wurde schon entschieden')
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+export const approveProject = (id: number) => decideProject(id, 'approve')
+export const rejectProject = (id: number) => decideProject(id, 'reject')
