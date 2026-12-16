@@ -3,14 +3,14 @@ os.environ.setdefault("SECRET_KEY", "test-secret")
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from database import Base, get_db
 from limiter import limiter
 from main import app
-
+from models import Role, User, UserRole
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestSession = sessionmaker(bind=engine)
@@ -39,3 +39,20 @@ def login(client):
         return {"Authorization": f"Bearer {token}"}
 
     return _login
+
+@pytest.fixture
+def admin_login(login):
+    def _admin_login(email):
+        headers = login(email)
+        with TestSession() as db:
+            user = db.scalar(select(User).where(User.email == email))
+            role = db.scalar(select(Role).where(Role.role_name == "admin"))
+            if role is None:
+                role = Role(role_name="admin")
+                db.add(role)
+                db.flush()
+            db.add(UserRole(user_id=user.user_id, role_id=role.role_id))
+            db.commit()
+        return headers
+
+    return _admin_login
