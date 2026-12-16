@@ -29,3 +29,13 @@ def client():
     limiter.reset()  
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+@pytest.fixture
+def login(client):
+    def _login(email, password="geheim123"):
+        client.post("/auth/register", json={"email": email, "password": password})
+        response = client.post("/auth/login", json={"email": email, "password": password})
+        token = response.json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    return _login
