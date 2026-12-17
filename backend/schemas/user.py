@@ -11,3 +11,11 @@ class UserOut(BaseModel):
 
     user_id: int
     email: EmailStr
+
+
+class UserPublic(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: int
+    username: str | None
+    email: str
