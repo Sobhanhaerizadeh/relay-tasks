@@ -227,3 +227,28 @@ def test_owner_cannot_delete_inactive(client, login, admin_login):
     client.post(f"/projects/{project_id}/deactivate", headers=anna)
 
     assert client.delete(f"/projects/{project_id}", headers=anna).status_code == 403
+
+
+def test_others_see_only_approved_and_inactive(client, login, admin_login):
+    anna = login("anna@relay.de")
+    ben = login("ben@relay.de")
+    admin = admin_login("chef@relay.de")
+
+    pending_id = propose(client, anna, "Wartet")["project_id"]
+    rejected_id = propose(client, anna, "Abgelehnt")["project_id"]
+    approved_id = propose(client, anna, "Aktiv")["project_id"]
+    inactive_id = propose(client, anna, "Deaktiviert")["project_id"]
+    client.post(f"/projects/{rejected_id}/reject", headers=admin)
+    client.post(f"/projects/{approved_id}/approve", headers=admin)
+    client.post(f"/projects/{inactive_id}/approve", headers=admin)
+    client.post(f"/projects/{inactive_id}/deactivate", headers=admin)
+
+    names = lambda headers: sorted(p["project_name"] for p in client.get("/projects", headers=headers).json())
+    assert names(ben) == ["Aktiv", "Deaktiviert"]
+    assert names(anna) == ["Abgelehnt", "Aktiv", "Deaktiviert", "Wartet"]
+    assert names(admin) == ["Abgelehnt", "Aktiv", "Deaktiviert", "Wartet"]
+
+    assert client.get(f"/projects/{pending_id}", headers=ben).status_code == 404
+    assert client.get(f"/projects/{rejected_id}", headers=ben).status_code == 404
+    assert client.get(f"/projects/{approved_id}", headers=ben).status_code == 200
+    assert client.get(f"/projects/{pending_id}", headers=admin).status_code == 200

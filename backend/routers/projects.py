@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, true, update
 from sqlalchemy.orm import Session
 
 from core.dependencies import get_current_user, require_admin
@@ -24,6 +24,13 @@ def get_project_or_404(project_id: int, db: Session) -> Project:
     return project
 
 
+def visible_to(user: User, db: Session):
+    # pending and rejected projects are private to their owner and admins
+    if is_admin(user, db):
+        return true()
+    return or_(Project.status.in_(("approved", "inactive")), Project.owner_id == user.user_id)
+
+
 def require_owner_or_admin(project: Project, user: User, db: Session) -> None:
     if project.owner_id != user.user_id and not is_admin(user, db):
         raise HTTPException(status_code=403, detail="Nur Admin oder Owner dürfen das")
@@ -38,7 +45,8 @@ def list_projects(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return db.scalars(select(Project).order_by(Project.project_id.desc())).all()
+    query = select(Project).where(visible_to(current_user, db)).order_by(Project.project_id.desc())
+    return db.scalars(query).all()
 
 
 @router.post(
@@ -79,7 +87,10 @@ def get_project(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return get_project_or_404(project_id, db)
+    project = db.scalar(select(Project).where(Project.project_id == project_id, visible_to(current_user, db)))
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projekt nicht gefunden")
+    return project
 
 @router.patch(
     "/{project_id}",
