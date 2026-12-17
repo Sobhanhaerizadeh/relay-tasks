@@ -249,3 +249,32 @@ export async function getMembers(projectId: number): Promise<Member[]> {
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
   return response.json()
 }
+
+export async function getUsers(): Promise<UserPublic[]> {
+  const response = await fetch(`${BASE_URL}/users`, { headers: authHeaders() })
+  checkAuth(response)
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}
+
+export async function addMember(projectId: number, userId: number): Promise<Member> {
+  const response = await fetch(`${BASE_URL}/projects/${projectId}/members`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ user_id: userId })
+  })
+  checkAuth(response)
+  if (response.status === 403) throw new Error('Nur Owner und Admins dürfen Mitglieder ändern')
+  if (!response.ok) throw new Error(await errorDetail(response))
+  return response.json()
+}
+
+export async function removeMember(projectId: number, userId: number): Promise<void> {
+  const response = await fetch(`${BASE_URL}/projects/${projectId}/members/${userId}`, {
+    method: 'DELETE',
+    headers: authHeaders()
+  })
+  checkAuth(response)
+  if (response.status === 403) throw new Error('Nur Owner und Admins dürfen Mitglieder ändern')
+  if (!response.ok) throw new Error(await errorDetail(response))
+}

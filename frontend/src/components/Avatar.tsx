@@ -16,12 +16,18 @@ function initials(name: string) {
     return letters.toUpperCase()
 }
 
-export function Avatar({ user, className = '' }: { user: UserPublic; className?: string }) {
+const sizes = {
+    sm: 'h-6 w-6 text-[10px]',
+    md: 'h-9 w-9 text-xs',
+    lg: 'h-12 w-12 text-base',
+}
+
+export function Avatar({ user, size = 'sm', className = '' }: { user: UserPublic; size?: keyof typeof sizes; className?: string }) {
     const name = displayName(user)
     return (
         <span
             title={name}
-            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${colors[user.user_id % colors.length]} ${className}`}
+            className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold ${sizes[size]} ${colors[user.user_id % colors.length]} ${className}`}
         >
             {initials(name)}
         </span>
