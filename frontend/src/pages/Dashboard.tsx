@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import TaskModal, { type Task } from '../components/TaskModal'
+import { AvatarStack } from '../components/Avatar'
 import {
     AlertIcon,
     ArrowRightIcon,
@@ -7,11 +8,23 @@ import {
     CheckIcon,
     CircleDotIcon,
     ClockIcon,
+    FolderIcon,
     PencilIcon,
     PlusIcon,
     TrashIcon,
 } from '../components/icons'
-import { createTask, deleteTask, getMe, getTasks, updateTask, type ApiTask, type TaskStatus } from '../services/api'
+import {
+    createTask,
+    deleteTask,
+    getMe,
+    getProjects,
+    getTasks,
+    updateTask,
+    type ApiProject,
+    type ApiTask,
+    type TaskChanges,
+    type TaskStatus,
+} from '../services/api'
 
 // Die Spalten des Boards. Heute nach Status, in Phase 7 nach Phase (Analyse → Umsetzung → Review → Freigabe).
 const columns: {
@@ -96,6 +109,13 @@ const barButton =
 // Kasten für die Kennzahlen rechts
 const statCard = 'rounded-2xl border border-white/5 bg-gray-900/50 p-5'
 
+const filterControl =
+    'rounded-xl border px-3 py-2.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50'
+
+function sameIds(a: number[], b: number[]) {
+    return a.length === b.length && a.every((id) => b.includes(id))
+}
+
 function Dashboard() {
     const [showModal, setShowModal] = useState(false)
     const [tasks, setTasks] = useState<ApiTask[]>([])
@@ -103,38 +123,83 @@ function Dashboard() {
     const [isAdmin, setIsAdmin] = useState(false)
     const [editingTask, setEditingTask] = useState<ApiTask | null>(null)
     const [selected, setSelected] = useState<Set<number>>(new Set())
+    const [myId, setMyId] = useState<number | null>(null)
+    const [projects, setProjects] = useState<ApiProject[]>([])
+    const [projectFilter, setProjectFilter] = useState<number | null>(null)
+    const [onlyMine, setOnlyMine] = useState(false)
 
-    // Beim Öffnen: alle Aufgaben vom Backend laden
     useEffect(() => {
-        getTasks()
-            .then(setTasks)
-            .catch(() => setError('Aufgaben konnten nicht geladen werden. Bitte neu einloggen.'))
-
         getMe()
-            .then((me) => setIsAdmin(me.is_admin))
+            .then((me) => { setIsAdmin(me.is_admin); setMyId(me.user_id) })
             .catch(() => setIsAdmin(false))
+
+        getProjects()
+            .then(setProjects)
+            .catch(() => setProjects([]))
     }, [])
+
+    useEffect(() => {
+        let active = true
+        getTasks({ projectId: projectFilter, onlyMine })
+            .then((list) => { if (active) setTasks(list) })
+            .catch(() => setError('Aufgaben konnten nicht geladen werden. Bitte neu einloggen.'))
+        return () => { active = false }
+    }, [projectFilter, onlyMine])
+
+    // Only projects that can have tasks
+    const filterProjects = projects.filter((p) => p.status === 'approved' || p.status === 'inactive')
+    const projectNames = new Map(projects.map((p) => [p.project_id, p.project_name]))
+    const defaultProjectId = projects.some((p) => p.project_id === projectFilter && p.status === 'approved') ? projectFilter : null
+
+    function matchesFilter(task: ApiTask) {
+        if (projectFilter !== null && task.project_id !== projectFilter) return false
+        if (onlyMine && !task.assignees.some((a) => a.user_id === myId)) return false
+        return true
+    }
+
+    // Hidden tasks must not stay selected, otherwise bulk delete would hit them
+    function changeProjectFilter(value: string) {
+        setProjectFilter(value ? Number(value) : null)
+        clearSelection()
+    }
+
+    function toggleOnlyMine() {
+        setOnlyMine((prev) => !prev)
+        clearSelection()
+    }
 
     // Speichern: bearbeiten (wenn editingTask gesetzt) oder neu anlegen
     async function handleSaveTask(task: Task) {
         try {
             if (editingTask) {
-                const updated = await updateTask(editingTask.task_id, {
+                const changes: TaskChanges = {
                     title: task.title,
                     description: task.description || null,
                     priority: task.priority,
                     due_date: task.dueDate,
                     status: task.status,
-                })
-                setTasks((prev) => prev.map((t) => (t.task_id === updated.task_id ? updated : t)))
+                }
+                // Send project and assignees only when they changed, so editing a task in a deactivated project still works
+                if (task.projectId !== editingTask.project_id) {
+                    changes.project_id = task.projectId
+                    changes.assignee_ids = task.assigneeIds
+                } else if (!sameIds(task.assigneeIds, editingTask.assignees.map((a) => a.user_id))) {
+                    changes.assignee_ids = task.assigneeIds
+                }
+                const updated = await updateTask(editingTask.task_id, changes)
+                setTasks((prev) => matchesFilter(updated)
+                    ? prev.map((t) => (t.task_id === updated.task_id ? updated : t))
+                    : prev.filter((t) => t.task_id !== updated.task_id))
             } else {
                 const newTask = await createTask({
                     title: task.title,
                     description: task.description || null,
                     priority: task.priority,
                     due_date: task.dueDate,
+                    project_id: task.projectId,
+                    assignee_ids: task.assigneeIds,
                 })
-                setTasks((prev) => [newTask, ...prev])
+                if (matchesFilter(newTask)) setTasks((prev) => [newTask, ...prev])
             }
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Aufgabe konnte nicht gespeichert werden.')
@@ -228,14 +293,30 @@ function Dashboard() {
                         {overdueTasks.length > 0 && <span className="text-rose-400"> · {overdueTasks.length} überfällig</span>}
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <select
-                        disabled
-                        title="Projekte kommen in Phase 7"
-                        className="hidden cursor-not-allowed rounded-xl border border-white/10 bg-gray-900/60 px-3 py-2.5 text-sm text-gray-400 sm:block"
+                        value={projectFilter ?? ''}
+                        onChange={(e) => changeProjectFilter(e.target.value)}
+                        aria-label="Nach Projekt filtern"
+                        className={`${filterControl} max-w-48 border-white/10 bg-gray-900/60 text-gray-200 [color-scheme:dark] hover:border-white/20`}
                     >
-                        <option>Alle Projekte</option>
+                        <option value="">Alle Projekte</option>
+                        {filterProjects.map((p) => (
+                            <option key={p.project_id} value={p.project_id}>
+                                {p.project_name}{p.status === 'inactive' ? ' (deaktiviert)' : ''}
+                            </option>
+                        ))}
                     </select>
+                    <button
+                        type="button"
+                        aria-pressed={onlyMine}
+                        onClick={toggleOnlyMine}
+                        className={`${filterControl} ${onlyMine
+                            ? 'border-sky-400/60 bg-sky-500/15 text-sky-200'
+                            : 'border-white/10 bg-gray-900/60 text-gray-400 hover:border-white/20 hover:text-white'}`}
+                    >
+                        Nur meine
+                    </button>
                     <button type="button" onClick={() => setShowModal(true)} className={primaryButton}>
                         <PlusIcon />
                         Neue Aufgabe
@@ -310,6 +391,12 @@ function Dashboard() {
                                                             {formatDate(task.due_date)}
                                                         </span>
                                                     )}
+                                                    {projectFilter === null && task.project_id !== null && (
+                                                        <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-gray-500">
+                                                            <FolderIcon className="h-3.5 w-3.5 shrink-0" />
+                                                            <span className="truncate">{projectNames.get(task.project_id)}</span>
+                                                        </span>
+                                                    )}
 
                                                     <div className="ml-auto flex items-center gap-0.5">
                                                         {isAdmin && (
@@ -334,6 +421,7 @@ function Dashboard() {
                                                                 </button>
                                                             </div>
                                                         )}
+                                                        <AvatarStack users={task.assignees} />
                                                         <span className="pl-1 font-mono text-gray-600">#{task.task_id}</span>
                                                     </div>
                                                 </div>
@@ -479,6 +567,8 @@ function Dashboard() {
             {showModal && (
                 <TaskModal
                     initialTask={editingTask ?? undefined}
+                    projects={projects}
+                    defaultProjectId={defaultProjectId}
                     onClose={closeModal}
                     onSave={handleSaveTask}
                 />
