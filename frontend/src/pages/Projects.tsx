@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { activateProject, approveProject, createProject, deactivateProject, deleteProject, getMe, getProjects, rejectProject, updateProject } from '../services/projects'
+import { activateProject, approveProject, createProject, deactivateProject, deleteProject, getMe, getProjects, rejectProject, updateProject } from '../services/api'
 import type { ApiProject, Me, ProjectStatus } from '../services/api'
 import { FolderIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons'
 import ProjectModal from '../components/ProjectModal'

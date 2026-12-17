@@ -56,3 +56,9 @@ def admin_login(login):
         return headers
 
     return _admin_login
+
+
+@pytest.fixture
+def db(client):
+    with TestSession() as session:
+        yield session
