@@ -5,6 +5,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from routers.auth import router as auth_router
 from routers.users import router as users_router
 from routers.tasks import router as tasks_router
+from routers.projects import router as projects_router
 
 app = FastAPI(title="Relay Backend")
 
@@ -27,6 +28,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(tasks_router)
+app.include_router(projects_router)
 @app.get("/")
 def read_root():
     return "Backend läuft!"
