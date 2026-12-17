@@ -1,14 +1,12 @@
 from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, or_, select, true, update
 from sqlalchemy.orm import Session
-
 from core.dependencies import get_current_user, require_admin
 from core.roles import is_admin
 from database import get_db
-from models import Project, ProjectAssignee, Task, User
-from schemas.project import ProjectCreate, ProjectOut, ProjectUpdate
+from models import Project, ProjectAssignee, Task, TaskAssignee, User
+from schemas.project import MemberAdd, MemberOut, ProjectCreate, ProjectOut, ProjectUpdate
 
 
 router = APIRouter(
@@ -29,6 +27,26 @@ def visible_to(user: User, db: Session):
     if is_admin(user, db):
         return true()
     return or_(Project.status.in_(("approved", "inactive")), Project.owner_id == user.user_id)
+
+
+def get_visible_project_or_404(project_id: int, user: User, db: Session) -> Project:
+    project = db.scalar(select(Project).where(Project.project_id == project_id, visible_to(user, db)))
+    if project is None:
+        raise HTTPException(status_code=404, detail="Projekt nicht gefunden")
+    return project
+
+
+def get_active_member(project_id: int, user_id: int, db: Session) -> ProjectAssignee | None:
+    return db.scalar(select(ProjectAssignee).where(
+        ProjectAssignee.project_id == project_id,
+        ProjectAssignee.user_id == user_id,
+        ProjectAssignee.left_at.is_(None),
+    ))
+
+
+def tasks_of(project_id: int):
+    return select(Task.task_id).where(Task.project_id == project_id)
+
 
 
 def require_owner_or_admin(project: Project, user: User, db: Session) -> None:
@@ -87,10 +105,7 @@ def get_project(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    project = db.scalar(select(Project).where(Project.project_id == project_id, visible_to(current_user, db)))
-    if project is None:
-        raise HTTPException(status_code=404, detail="Projekt nicht gefunden")
-    return project
+    return get_visible_project_or_404(project_id, current_user, db)
 
 @router.patch(
     "/{project_id}",
@@ -221,7 +236,87 @@ def delete_project(
             raise HTTPException(status_code=403, detail="Du darfst dieses Projekt nicht löschen")
 
     # SQLite does not enforce foreign keys, so clean up references manually
+    db.execute(delete(TaskAssignee).where(TaskAssignee.task_id.in_(tasks_of(project_id))))
     db.execute(update(Task).where(Task.project_id == project_id).values(project_id=None))
     db.execute(delete(ProjectAssignee).where(ProjectAssignee.project_id == project_id))
     db.delete(project)
+    db.commit()
+
+
+@router.get(
+    "/{project_id}/members",
+    response_model=list[MemberOut],
+    summary="Aktive Mitglieder eines Projekts"
+)
+def list_members(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    get_visible_project_or_404(project_id, current_user, db)
+    rows = db.execute(
+        select(ProjectAssignee, User)
+        .join(User, User.user_id == ProjectAssignee.user_id)
+        .where(ProjectAssignee.project_id == project_id, ProjectAssignee.left_at.is_(None))
+        .order_by(ProjectAssignee.project_assignees_id)
+    ).all()
+    return [
+        MemberOut(user_id=user.user_id, username=user.username, email=user.email, role=member.role, joined_at=member.joined_at)
+        for member, user in rows
+    ]
+
+
+@router.post(
+    "/{project_id}/members",
+    response_model=MemberOut,
+    status_code=201,
+    summary="Mitglied hinzufügen (Owner oder Admin)"
+)
+def add_member(
+    project_id: int,
+    data: MemberAdd,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    project = get_project_or_404(project_id, db)
+    require_owner_or_admin(project, current_user, db)
+    if project.status != "approved":
+        raise HTTPException(status_code=422, detail="Mitglieder gibt es nur in aktiven Projekten")
+
+    user = db.get(User, data.user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User nicht gefunden")
+    if get_active_member(project_id, data.user_id, db):
+        raise HTTPException(status_code=409, detail="Ist schon Mitglied")
+
+    member = ProjectAssignee(project_id=project_id, user_id=data.user_id, role="member")
+    db.add(member)
+    db.commit()
+    db.refresh(member)
+    return MemberOut(user_id=user.user_id, username=user.username, email=user.email, role=member.role, joined_at=member.joined_at)
+
+
+@router.delete(
+    "/{project_id}/members/{user_id}",
+    status_code=204,
+    summary="Mitglied entfernen (Owner oder Admin)"
+)
+def remove_member(
+    project_id: int,
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    project = get_project_or_404(project_id, db)
+    require_owner_or_admin(project, current_user, db)
+    if user_id == project.owner_id:
+        raise HTTPException(status_code=409, detail="Der Owner kann nicht entfernt werden")
+
+    member = get_active_member(project_id, user_id, db)
+    if member is None:
+        raise HTTPException(status_code=404, detail="Ist kein Mitglied")
+
+    # Keep the row for history, only mark when the person left
+    member.left_at = datetime.now(timezone.utc)
+    db.execute(delete(TaskAssignee).where(TaskAssignee.user_id == user_id, TaskAssignee.task_id.in_(tasks_of(project_id))))
     db.commit()

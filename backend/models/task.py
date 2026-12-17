@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from sqlalchemy import ForeignKey, Text, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from database import Base
 
 class Task(Base):
@@ -16,6 +16,7 @@ class Task(Base):
     priority: Mapped[str] = mapped_column(default="medium", server_default="medium")
     due_date: Mapped[date | None]
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.project_id"))
+    assignees: Mapped[list["User"]] = relationship(secondary="task_assignees", lazy="selectin", order_by="User.user_id")
 
 
 class TaskAssignee(Base):

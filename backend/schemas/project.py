@@ -27,3 +27,15 @@ class ProjectOut(BaseModel):
     approved_by: int | None
     approved_at: datetime | None
     created_at: datetime
+
+
+class MemberAdd(BaseModel):
+    user_id: int
+
+
+class MemberOut(BaseModel):
+    user_id: int
+    username: str | None
+    email: str
+    role: str
+    joined_at: datetime
