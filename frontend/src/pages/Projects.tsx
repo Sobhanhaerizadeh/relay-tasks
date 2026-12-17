@@ -1,8 +1,24 @@
 import { useEffect, useState } from 'react'
-import { activateProject, approveProject, createProject, deactivateProject, deleteProject, getMe, getProjects, rejectProject, updateProject } from '../services/api'
-import type { ApiProject, Me, ProjectStatus } from '../services/api'
-import { FolderIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/icons'
+import {
+    activateProject,
+    addMember,
+    approveProject,
+    createProject,
+    deactivateProject,
+    deleteProject,
+    getMe,
+    getMembers,
+    getProjects,
+    getUsers,
+    rejectProject,
+    removeMember,
+    updateProject,
+} from '../services/api'
+import type { ApiProject, Me, Member, ProjectStatus, UserPublic } from '../services/api'
+import { FolderIcon, PencilIcon, PlusIcon, TrashIcon, UsersIcon } from '../components/icons'
 import ProjectModal from '../components/ProjectModal'
+import MembersModal from '../components/MembersModal'
+import { AvatarStack } from '../components/Avatar'
 
 // Text und Farbe für jeden Status
 const statusInfo: Record<ProjectStatus, { label: string; badge: string }> = {
@@ -28,6 +44,9 @@ function permissions(project: ApiProject, me: Me | null) {
         canDelete: isAdmin || (isOwner && (project.status === 'pending' || project.status === 'rejected')),
         canDeactivate: (isAdmin || isOwner) && project.status === 'approved',
         canActivate: (isAdmin || isOwner) && project.status === 'inactive',
+        hasMembers: project.status === 'approved' || project.status === 'inactive',
+        canAddMembers: (isAdmin || isOwner) && project.status === 'approved',
+        canRemoveMembers: (isAdmin || isOwner) && (project.status === 'approved' || project.status === 'inactive'),
     }
 }
 
@@ -43,13 +62,42 @@ function Projects() {
     const [busyId, setBusyId] = useState<number | null>(null)
     const [editing, setEditing] = useState<ApiProject | null>(null)
     const [selected, setSelected] = useState<Set<number>>(new Set())
+    const [members, setMembers] = useState<Record<number, Member[]>>({})
+    const [users, setUsers] = useState<UserPublic[]>([])
+    const [managingId, setManagingId] = useState<number | null>(null)
+
     // Beim Öffnen: alle Projekte laden
     useEffect(() => {
         getProjects()
-            .then(setProjects)
+            .then((list) => {
+                setProjects(list)
+                list.forEach(loadMembers)
+            })
             .catch(() => setError('Projekte konnten nicht geladen werden.'))
             .finally(() => setLoading(false))
+
+        getUsers()
+            .then(setUsers)
+            .catch(() => setUsers([]))
     }, [])
+
+    // Only approved and inactive projects have a team worth showing
+    function loadMembers(project: ApiProject) {
+        if (project.status !== 'approved' && project.status !== 'inactive') return
+        getMembers(project.project_id)
+            .then((list) => setMembers((prev) => ({ ...prev, [project.project_id]: list })))
+            .catch(() => {})
+    }
+
+    async function handleAddMember(projectId: number, userId: number) {
+        const member = await addMember(projectId, userId)
+        setMembers((prev) => ({ ...prev, [projectId]: [...(prev[projectId] ?? []), member] }))
+    }
+
+    async function handleRemoveMember(projectId: number, userId: number) {
+        await removeMember(projectId, userId)
+        setMembers((prev) => ({ ...prev, [projectId]: (prev[projectId] ?? []).filter((m) => m.user_id !== userId) }))
+    }
 
     // Wer ist eingeloggt? (für die Buttons)
     useEffect(() => {
@@ -137,6 +185,7 @@ function Projects() {
         try {
             const updated = await run(id)
             setProjects((prev) => prev.map((p) => (p.project_id === id ? updated : p)))
+            loadMembers(updated)
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Das hat nicht geklappt.')
         } finally {
@@ -145,6 +194,7 @@ function Projects() {
     }
 
     const pendingCount = projects.filter((p) => p.status === 'pending').length
+    const managing = projects.find((p) => p.project_id === managingId)
     const deletableIds = projects.filter((p) => permissions(p, me).canDelete).map((p) => p.project_id)
 
     return (
@@ -220,6 +270,23 @@ function Projects() {
                                 
                                 {project.description && (
                                     <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-gray-400">{project.description}</p>
+                                )}
+
+                                {can.hasMembers && (
+                                    <div className="mt-4 flex items-center gap-3">
+                                        <AvatarStack users={members[project.project_id] ?? []} max={5} />
+                                        <span className="text-xs text-gray-500">
+                                            {(members[project.project_id] ?? []).length} {(members[project.project_id] ?? []).length === 1 ? 'Mitglied' : 'Mitglieder'}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setManagingId(project.project_id)}
+                                            className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-gray-300 ring-1 ring-inset ring-white/10 transition hover:bg-white/5 hover:text-white"
+                                        >
+                                            <UsersIcon className="h-3.5 w-3.5" />
+                                            {can.canAddMembers ? 'Verwalten' : 'Ansehen'}
+                                        </button>
+                                    </div>
                                 )}
 
                                 {(can.canApprove || can.canReject) && (
@@ -333,6 +400,19 @@ function Projects() {
             {showModal && <ProjectModal onClose={() => setShowModal(false)} onSave={handleCreate} />}
             {editing && (
                 <ProjectModal initialProject={editing} onClose={() => setEditing(null)} onSave={handleUpdate} />
+            )}
+            {managing && (
+                <MembersModal
+                    project={managing}
+                    members={members[managing.project_id] ?? []}
+                    users={users}
+                    meId={me?.user_id ?? null}
+                    canAdd={permissions(managing, me).canAddMembers}
+                    canRemove={permissions(managing, me).canRemoveMembers}
+                    onAdd={(userId) => handleAddMember(managing.project_id, userId)}
+                    onRemove={(userId) => handleRemoveMember(managing.project_id, userId)}
+                    onClose={() => setManagingId(null)}
+                />
             )}
         </div>
     )

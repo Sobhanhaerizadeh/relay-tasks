@@ -5,9 +5,10 @@ import Register from './pages/Register';
 import ProtectedRoute from './components/ProtectedRoute';
 import Dashboard from './pages/Dashboard';
 import Projects from './pages/Projects';
+import Team from './pages/Team';
 import AppLayout from './components/AppLayout';
 import ComingSoon from './pages/ComingSoon';
-import { ChartIcon, ListIcon, SettingsIcon, UsersIcon } from './components/icons';
+import { ChartIcon, ListIcon, SettingsIcon } from './components/icons';
 
 function App() {
   return (
@@ -25,7 +26,7 @@ function App() {
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/aufgaben" element={<ComingSoon title="Aufgaben" Icon={ListIcon} description="Alle Aufgaben als Liste, mit Suche und Filtern." />} />
         <Route path="/projekte" element={<Projects />} />
-        <Route path="/team" element={<ComingSoon title="Team" Icon={UsersIcon} description="Wer ist im Team, wer arbeitet gerade woran, wer gibt an wen weiter." />} />
+        <Route path="/team" element={<Team />} />
         <Route path="/reports" element={<ComingSoon title="Reports" Icon={ChartIcon} description="Wie lange Aufgaben in jeder Phase bleiben und wo es hakt." />} />
         <Route path="/einstellungen" element={<ComingSoon title="Einstellungen" Icon={SettingsIcon} description="Profil, Passwort und Rollen verwalten." />} />
       </Route>
