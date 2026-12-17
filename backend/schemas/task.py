@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field
+from schemas.user import UserPublic
 
 # Nur diese drei Werte sind erlaubt
 Priority = Literal["low", "medium", "high"]
@@ -12,6 +12,8 @@ class TaskCreate(BaseModel):
     description: str | None = None
     priority: Priority = "medium"
     due_date: date | None = None
+    project_id: int | None = None
+    assignee_ids: list[int] = []
 
 
 class TaskUpdate(BaseModel):
@@ -20,6 +22,8 @@ class TaskUpdate(BaseModel):
     status: Status = None
     description: str | None = None
     due_date: date | None = None
+    project_id: int | None = None
+    assignee_ids: list[int] = None
 
 
 class TaskOut(BaseModel):
@@ -33,3 +37,5 @@ class TaskOut(BaseModel):
     due_date: date | None
     owner_id: int
     created_at: datetime
+    project_id: int | None
+    assignees: list[UserPublic]
