@@ -20,6 +20,16 @@ export async function registerUser(email: string, password: string) {
 
 export type TaskStatus = 'open' | 'in_progress' | 'done'
 
+export type UserPublic = {
+  user_id: number
+  username: string | null
+  email: string
+}
+
+export function displayName(user: UserPublic) {
+  return user.username || user.email.split('@')[0]
+}
+
 // So sieht eine Aufgabe aus, die das Backend schickt
 export type ApiTask = {
   task_id: number
@@ -30,6 +40,8 @@ export type ApiTask = {
   priority: 'low' | 'medium' | 'high'
   due_date: string | null
   created_at: string
+  project_id: number | null
+  assignees: UserPublic[]
 }
 
 // Das schickt das Frontend beim Erstellen
@@ -38,6 +50,8 @@ export type NewTask = {
   description: string | null
   priority: 'low' | 'medium' | 'high'
   due_date: string | null
+  project_id: number | null
+  assignee_ids: number[]
 }
 
 // Token aus dem localStorage mitschicken
@@ -59,8 +73,22 @@ function checkAuth(response: Response)
     }
 }
 
-export async function getTasks(): Promise<ApiTask[]> {
-  const response = await fetch(`${BASE_URL}/tasks/`, { headers: authHeaders() })
+// The backend explains assignment errors (404/422) in "detail"
+async function errorDetail(response: Response) {
+  const body = await response.json().catch(() => null)
+  return typeof body?.detail === 'string' ? body.detail : `Fehler ${response.status}`
+}
+
+export type TaskFilter = {
+  projectId: number | null
+  onlyMine: boolean
+}
+
+export async function getTasks(filter: TaskFilter): Promise<ApiTask[]> {
+  const params = new URLSearchParams()
+  if (filter.projectId !== null) params.set('project_id', String(filter.projectId))
+  if (filter.onlyMine) params.set('assigned_to', 'me')
+  const response = await fetch(`${BASE_URL}/tasks/?${params}`, { headers: authHeaders() })
   checkAuth(response)
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
   return response.json()
@@ -73,7 +101,7 @@ export async function createTask(task: NewTask): Promise<ApiTask> {
     body: JSON.stringify(task)
   })
   checkAuth(response)
-  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  if (!response.ok) throw new Error(await errorDetail(response))
   return response.json()
 }
 
@@ -101,7 +129,7 @@ export async function updateTask(id: number, changes: TaskChanges): Promise<ApiT
   })
   checkAuth(response)
   if (response.status === 403) throw new Error('Nur Admins dürfen das')
-  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  if (!response.ok) throw new Error(await errorDetail(response))
   return response.json()
 }
 
@@ -209,3 +237,15 @@ async function toggleProject(id: number, action: 'deactivate' | 'activate'): Pro
 
 export const deactivateProject = (id: number) => toggleProject(id, 'deactivate')
 export const activateProject = (id: number) => toggleProject(id, 'activate')
+
+export type Member = UserPublic & {
+  role: 'owner' | 'member'
+  joined_at: string
+}
+
+export async function getMembers(projectId: number): Promise<Member[]> {
+  const response = await fetch(`${BASE_URL}/projects/${projectId}/members`, { headers: authHeaders() })
+  checkAuth(response)
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
+}

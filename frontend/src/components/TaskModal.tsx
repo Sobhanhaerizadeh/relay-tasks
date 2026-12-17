@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import type { ApiTask, TaskStatus } from '../services/api'
+import { useEffect, useState } from 'react'
+import { Avatar } from './Avatar'
+import { displayName, getMembers, type ApiProject, type ApiTask, type Member, type TaskStatus } from '../services/api'
 
 export type Priority = 'low' | 'medium' | 'high'
 
@@ -11,12 +12,16 @@ export interface Task {
     dueDate: string | null
     status: TaskStatus
     createdAt: string
+    projectId: number | null
+    assigneeIds: number[]
 }
 
 interface TaskModalProps {
     onClose: () => void
     onSave: (task: Task) => void
     initialTask?: ApiTask   // gesetzt = Bearbeiten, leer = Neu
+    projects: ApiProject[]
+    defaultProjectId: number | null
 }
 
 const priorityLabels: Record<Priority, string> = {
@@ -65,7 +70,7 @@ const choiceClass =
 
 const choiceIdle = 'border-gray-800 text-gray-400 hover:border-gray-700 hover:bg-gray-800/50 hover:text-white'
 
-function TaskModal({ onClose, onSave, initialTask }: TaskModalProps) {
+function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }: TaskModalProps) {
     const isEdit = initialTask !== undefined
     const [title, setTitle] = useState(initialTask?.title ?? '')
     const [description, setDescription] = useState(initialTask?.description ?? '')
@@ -73,6 +78,33 @@ function TaskModal({ onClose, onSave, initialTask }: TaskModalProps) {
     const [dueDate, setDueDate] = useState(initialTask?.due_date ?? '')
     const [status, setStatus] = useState<TaskStatus>(initialTask?.status ?? 'open')
     const [errors, setErrors] = useState<string[]>([])
+    const [projectId, setProjectId] = useState<number | null>(initialTask ? initialTask.project_id : defaultProjectId)
+    const [assigneeIds, setAssigneeIds] = useState<number[]>(initialTask?.assignees.map((a) => a.user_id) ?? [])
+    const [members, setMembers] = useState<{ projectId: number; list: Member[] } | null>(null)
+
+    useEffect(() => {
+        if (projectId === null) return
+        let active = true
+        getMembers(projectId)
+            .then((list) => { if (active) setMembers({ projectId, list }) })
+            .catch(() => { if (active) setMembers({ projectId, list: [] }) })
+        return () => { active = false }
+    }, [projectId])
+
+    // null while the members of the chosen project are still loading
+    const projectMembers = members?.projectId === projectId ? members.list : null
+
+    // A task keeps its project even if that project was deactivated later
+    const projectOptions = projects.filter((p) => p.status === 'approved' || p.project_id === initialTask?.project_id)
+
+    function changeProject(value: string) {
+        setProjectId(value ? Number(value) : null)
+        setAssigneeIds([])
+    }
+
+    function toggleAssignee(id: number) {
+        setAssigneeIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+    }
 
     function handleSubmit(e: React.FormEvent) {
         e.preventDefault()
@@ -90,6 +122,8 @@ function TaskModal({ onClose, onSave, initialTask }: TaskModalProps) {
             dueDate: dueDate || null,
             status,
             createdAt: new Date().toISOString(),
+            projectId,
+            assigneeIds,
         })
     }
 
@@ -181,6 +215,49 @@ function TaskModal({ onClose, onSave, initialTask }: TaskModalProps) {
                             </div>
                         </fieldset>
                     )}
+
+                    <label className="flex flex-col gap-2">
+                        <span className={labelClass}>Projekt</span>
+                        <select
+                            value={projectId ?? ''}
+                            onChange={(e) => changeProject(e.target.value)}
+                            className={`${inputClass} [color-scheme:dark]`}
+                        >
+                            <option value="">Kein Projekt</option>
+                            {projectOptions.map((p) => (
+                                <option key={p.project_id} value={p.project_id}>
+                                    {p.project_name}{p.status === 'inactive' ? ' (deaktiviert)' : ''}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+
+                    <fieldset className="flex flex-col gap-2">
+                        <legend className={`${labelClass} mb-2`}>Zuständig</legend>
+                        {projectId === null ? (
+                            <p className="text-sm text-gray-500">Zuständige gibt es nur in Projekten. Wähle zuerst ein Projekt.</p>
+                        ) : projectMembers === null ? (
+                            <p className="text-sm text-gray-500">Mitglieder werden geladen …</p>
+                        ) : (
+                            <div className="flex flex-wrap gap-2">
+                                {projectMembers.map((m) => {
+                                    const active = assigneeIds.includes(m.user_id)
+                                    return (
+                                        <button
+                                            key={m.user_id}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() => toggleAssignee(m.user_id)}
+                                            className={`${choiceClass} justify-start py-1.5 pl-1.5 ${active ? 'border-sky-400/60 bg-sky-400/15 text-sky-200' : choiceIdle}`}
+                                        >
+                                            <Avatar user={m} />
+                                            {displayName(m)}
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        )}
+                    </fieldset>
 
                     <label className="flex flex-col gap-2">
                         <span className={labelClass}>Fälligkeitsdatum</span>
