@@ -21,7 +21,7 @@ def test_normal_user_forbidden(client, login):
 def test_normal_user_unknown_id(client, login):
     anna = login("anna@relay.de")
 
-    assert client.patch("/tasks/999", json={"status": "done"}, headers=anna).status_code == 403
+    assert client.patch("/tasks/999", json={"status": "done"}, headers=anna).status_code == 404
 
 def test_admin_changes_only_status(client, admin_login):
     admin = admin_login("chef@relay.de")

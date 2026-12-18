@@ -128,7 +128,6 @@ export async function updateTask(id: number, changes: TaskChanges): Promise<ApiT
     body: JSON.stringify(changes)
   })
   checkAuth(response)
-  if (response.status === 403) throw new Error('Nur Admins dürfen das')
   if (!response.ok) throw new Error(await errorDetail(response))
   return response.json()
 }

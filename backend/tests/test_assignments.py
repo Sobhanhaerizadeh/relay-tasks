@@ -182,3 +182,45 @@ def test_deleting_task_or_project_cleans_up(client, login, admin_login, db):
     assert client.delete(f"/projects/{project_id}", headers=admin).status_code == 204
     db.expire_all()
     assert db.scalars(select(TaskAssignee).where(TaskAssignee.task_id == second)).all() == []
+
+
+# ---------- Status ----------
+
+def status_setup(client, login, admin_login):
+    anna = login("anna@relay.de")
+    ben = login("ben@relay.de")
+    admin = admin_login("chef@relay.de")
+    project_id = approved_project(client, anna, admin)
+    add_member(client, anna, project_id, user_id(client, ben))
+    task = create_task(client, anna, project_id=project_id, assignee_ids=[user_id(client, ben)]).json()
+    return anna, ben, f"/tasks/{task['task_id']}"
+
+
+def test_assignee_and_owner_change_status(client, login, admin_login):
+    anna, ben, url = status_setup(client, login, admin_login)
+
+    response = client.patch(url, json={"status": "in_progress"}, headers=ben)
+    assert response.status_code == 200
+    assert response.json()["status"] == "in_progress"
+
+    assert client.patch(url, json={"status": "done"}, headers=anna).status_code == 200
+    assert client.get("/tasks/", headers=ben).json()[0]["status"] == "done"
+
+
+def test_assignee_changes_only_status(client, login, admin_login):
+    anna, ben, url = status_setup(client, login, admin_login)
+
+    assert client.patch(url, json={"title": "Neu"}, headers=ben).status_code == 403
+    assert client.patch(url, json={"status": "done", "title": "Neu"}, headers=ben).status_code == 403
+    assert client.patch(url, json={"assignee_ids": []}, headers=ben).status_code == 403
+
+    task = client.get("/tasks/", headers=ben).json()[0]
+    assert (task["title"], task["status"], len(task["assignees"])) == ("Aufgabe", "open", 1)
+
+
+def test_stranger_cannot_change_status(client, login, admin_login):
+    anna, ben, url = status_setup(client, login, admin_login)
+    clara = login("clara@relay.de")
+
+    assert client.patch(url, json={"status": "done"}, headers=clara).status_code == 403
+    assert client.get("/tasks/", headers=clara).json()[0]["status"] == "open"
