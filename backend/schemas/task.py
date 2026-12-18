@@ -1,6 +1,6 @@
 from datetime import date, datetime
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated, Literal
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from schemas.user import UserPublic
 
 # Nur diese drei Werte sind erlaubt
@@ -62,3 +62,25 @@ class TaskOut(BaseModel):
     stage: Stage | None
     stage_since: datetime | None
     stage_owners: list[StageOwnerOut]
+
+
+class TaskHandoff(BaseModel):
+    from_stage: Stage
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+
+
+class TaskReturn(BaseModel):
+    from_stage: Stage
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class TaskEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: Literal["start", "handoff", "return", "done"]
+    from_stage: Stage | None
+    to_stage: Stage | None
+    actor: UserPublic
+    to_user: UserPublic | None
+    note: str | None
+    created_at: datetime

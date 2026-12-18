@@ -1,19 +1,28 @@
 from datetime import datetime, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 from core.dependencies import get_current_user, require_admin
 from core.roles import is_admin
 from database import get_db
 from models import STAGES, Project, ProjectAssignee, Task, TaskEvent, TaskStage, User
-from schemas.task import TaskCreate, TaskUpdate, TaskOut
+from schemas.task import TaskCreate, TaskEventOut, TaskHandoff, TaskOut, TaskReturn, TaskUpdate
 
 
 router = APIRouter(
     prefix="/tasks",
     tags=["Tasks"]
 )
+
+STAGE_LABELS = {"analysis": "Analyse", "implementation": "Umsetzung", "review": "Review", "approval": "Freigabe"}
+STAGE_CHANGED = "Die Aufgabe ist schon in einer anderen Etappe. Bitte neu laden."
+
+def get_task_or_404(task_id: int, db: Session) -> Task:
+    task = db.get(Task, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+    return task
 
 def check_assignment(project_id: int | None, assignee_ids: list[int], db: Session) -> list[User]:
     if project_id is None:
@@ -66,6 +75,55 @@ def check_edit_rights(task: Task, values: dict, user: User, db: Session):
         raise HTTPException(status_code=403, detail="Du darfst nur deine eigenen Aufgaben ändern")
     if set(values) - {"status"}:
         raise HTTPException(status_code=403, detail="Du darfst nur den Status ändern")
+
+def get_movable_task(task_id: int, from_stage: str, user: User, db: Session) -> Task:
+    task = get_task_or_404(task_id, db)
+    if task.stage is None:
+        raise HTTPException(status_code=409, detail="Das ist keine Staffel-Aufgabe")
+    if task.status == "done":
+        raise HTTPException(status_code=409, detail="Die Aufgabe ist schon erledigt")
+    if db.get(Project, task.project_id).status != "approved":
+        raise HTTPException(status_code=409, detail="Das Projekt ist deaktiviert")
+    if task.stage != from_stage:
+        raise HTTPException(status_code=409, detail=STAGE_CHANGED)
+    if user.user_id not in {u.user_id for u in task.assignees} and not is_admin(user, db):
+        raise HTTPException(status_code=403, detail="Du bist gerade nicht dran")
+    return task
+
+def move_task(task: Task, to_stage: str | None, kind: str, note: str | None, actor: User, db: Session) -> Task:
+    from_stage = task.stage
+    to_user = next((s.user for s in task.stage_owners if s.stage == to_stage), None)
+
+    if to_stage is None:
+        values = {"status": "done"}
+    elif to_user is None:
+        raise HTTPException(status_code=422, detail=f"Die Etappe „{STAGE_LABELS[to_stage]}“ ist nicht besetzt. Ein Admin muss sie neu vergeben.")
+    else:
+        values = {"status": "in_progress", "stage": to_stage, "stage_since": datetime.now(timezone.utc)}
+
+    # Checks the stage again while writing, so two requests at the same time cannot both move the task
+    moved = db.execute(
+        update(Task)
+        .where(Task.task_id == task.task_id, Task.stage == from_stage, Task.status != "done")
+        .values(**values)
+    )
+    if moved.rowcount == 0:
+        raise HTTPException(status_code=409, detail=STAGE_CHANGED)
+
+    if to_user is not None:
+        task.assignees = [to_user]
+    db.add(TaskEvent(
+        task_id=task.task_id,
+        actor_id=actor.user_id,
+        kind=kind,
+        from_stage=from_stage,
+        to_stage=to_stage,
+        to_user_id=to_user.user_id if to_user else None,
+        note=note or None,
+    ))
+    db.commit()
+    db.refresh(task)
+    return task
 
 @router.get(
     "/",
@@ -134,9 +192,7 @@ def update_task(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    task = db.get(Task, task_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+    task = get_task_or_404(task_id, db)
 
     values = changes.model_dump(exclude_unset=True)
     check_edit_rights(task, values, current_user, db)
@@ -168,10 +224,60 @@ def delete_task(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    task = db.get(Task, task_id)
-    if task is None:
-        raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
+    task = get_task_or_404(task_id, db)
 
     db.execute(delete(TaskEvent).where(TaskEvent.task_id == task_id))
     db.delete(task)
     db.commit()
+
+
+@router.post(
+    "/{task_id}/handoff",
+    response_model=TaskOut,
+    summary="Aufgabe an die nächste Etappe weitergeben (wer dran ist oder Admin)"
+)
+def handoff_task(
+    task_id: int,
+    data: TaskHandoff,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    task = get_movable_task(task_id, data.from_stage, current_user, db)
+    if task.stage == STAGES[-1]:
+        return move_task(task, None, "done", data.note, current_user, db)
+
+    next_stage = STAGES[STAGES.index(task.stage) + 1]
+    return move_task(task, next_stage, "handoff", data.note, current_user, db)
+
+
+@router.post(
+    "/{task_id}/return",
+    response_model=TaskOut,
+    summary="Aufgabe mit Begründung zurückgeben (nur aus Review und Freigabe)"
+)
+def return_task(
+    task_id: int,
+    data: TaskReturn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    task = get_movable_task(task_id, data.from_stage, current_user, db)
+    if task.stage not in ("review", "approval"):
+        raise HTTPException(status_code=409, detail="Zurückgeben geht nur aus Review und Freigabe")
+
+    previous_stage = STAGES[STAGES.index(task.stage) - 1]
+    return move_task(task, previous_stage, "return", data.note, current_user, db)
+
+
+@router.get(
+    "/{task_id}/history",
+    response_model=list[TaskEventOut],
+    summary="Verlauf einer Aufgabe, älteste zuerst"
+)
+def get_task_history(
+    task_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    get_task_or_404(task_id, db)
+    return db.scalars(select(TaskEvent).where(TaskEvent.task_id == task_id).order_by(TaskEvent.event_id)).all()
