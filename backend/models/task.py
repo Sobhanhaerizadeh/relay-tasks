@@ -57,3 +57,5 @@ class TaskEvent(Base):
     to_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.user_id"))
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    actor: Mapped["User"] = relationship(foreign_keys=actor_id, lazy="joined")
+    to_user: Mapped["User | None"] = relationship(foreign_keys=to_user_id, lazy="joined")
