@@ -20,6 +20,10 @@ export async function registerUser(email: string, password: string) {
 
 export type TaskStatus = 'open' | 'in_progress' | 'done'
 
+export type Stage = 'analysis' | 'implementation' | 'review' | 'approval'
+
+export type StageOwners = Record<Stage, number>
+
 export type UserPublic = {
   user_id: number
   username: string | null
@@ -42,6 +46,10 @@ export type ApiTask = {
   created_at: string
   project_id: number | null
   assignees: UserPublic[]
+  // null for simple tasks, the current stage for relay tasks
+  stage: Stage | null
+  stage_since: string | null
+  stage_owners: { stage: Stage; user: UserPublic }[]
 }
 
 // Das schickt das Frontend beim Erstellen
@@ -51,7 +59,8 @@ export type NewTask = {
   priority: 'low' | 'medium' | 'high'
   due_date: string | null
   project_id: number | null
-  assignee_ids: number[]
+  assignee_ids?: number[]
+  stage_owners?: StageOwners
 }
 
 // Token aus dem localStorage mitschicken
@@ -141,6 +150,37 @@ export async function deleteTask(id: number): Promise<void> {
   if (response.status === 403) throw new Error('Nur Admins dürfen das')
   if (!response.ok) throw new Error(`Fehler ${response.status}`)
 
+}
+
+async function moveTask(id: number, action: 'handoff' | 'return', from_stage: Stage, note: string): Promise<ApiTask> {
+  const response = await fetch(`${BASE_URL}/tasks/${id}/${action}`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ from_stage, note })
+  })
+  checkAuth(response)
+  if (!response.ok) throw new Error(await errorDetail(response))
+  return response.json()
+}
+
+export const handoffTask = (id: number, fromStage: Stage, note: string) => moveTask(id, 'handoff', fromStage, note)
+export const returnTask = (id: number, fromStage: Stage, note: string) => moveTask(id, 'return', fromStage, note)
+
+export type TaskEvent = {
+  kind: 'start' | 'handoff' | 'return' | 'done'
+  from_stage: Stage | null
+  to_stage: Stage | null
+  actor: UserPublic
+  to_user: UserPublic | null
+  note: string | null
+  created_at: string
+}
+
+export async function getTaskHistory(id: number): Promise<TaskEvent[]> {
+  const response = await fetch(`${BASE_URL}/tasks/${id}/history`, { headers: authHeaders() })
+  checkAuth(response)
+  if (!response.ok) throw new Error(`Fehler ${response.status}`)
+  return response.json()
 }
 
 export type ProjectStatus = 'pending' | 'approved' | 'rejected' | 'inactive'
