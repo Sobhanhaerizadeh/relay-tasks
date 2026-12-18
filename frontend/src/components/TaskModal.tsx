@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Avatar } from './Avatar'
-import { displayName, getMembers, type ApiProject, type ApiTask, type Member, type TaskStatus } from '../services/api'
+import { displayName, getMembers, type ApiProject, type ApiTask, type Member, type Stage, type StageOwners, type TaskStatus } from '../services/api'
+import { stageLabels, stages } from '../utils/taskInfo'
 
 export type Priority = 'low' | 'medium' | 'high'
 
@@ -14,6 +15,7 @@ export interface Task {
     createdAt: string
     projectId: number | null
     assigneeIds: number[]
+    stageOwners: StageOwners | null   // null: simple task, or stages unchanged while editing
 }
 
 interface TaskModalProps {
@@ -22,6 +24,7 @@ interface TaskModalProps {
     initialTask?: ApiTask   // gesetzt = Bearbeiten, leer = Neu
     projects: ApiProject[]
     defaultProjectId: number | null
+    defaultIsRelay: boolean
 }
 
 const priorityLabels: Record<Priority, string> = {
@@ -70,7 +73,7 @@ const choiceClass =
 
 const choiceIdle = 'border-gray-800 text-gray-400 hover:border-gray-700 hover:bg-gray-800/50 hover:text-white'
 
-function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }: TaskModalProps) {
+function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId, defaultIsRelay }: TaskModalProps) {
     const isEdit = initialTask !== undefined
     const [title, setTitle] = useState(initialTask?.title ?? '')
     const [description, setDescription] = useState(initialTask?.description ?? '')
@@ -80,6 +83,9 @@ function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }:
     const [errors, setErrors] = useState<string[]>([])
     const [projectId, setProjectId] = useState<number | null>(initialTask ? initialTask.project_id : defaultProjectId)
     const [assigneeIds, setAssigneeIds] = useState<number[]>(initialTask?.assignees.map((a) => a.user_id) ?? [])
+    const [isRelay, setIsRelay] = useState(initialTask ? initialTask.stage !== null : defaultIsRelay)
+    const initialOwners = Object.fromEntries(initialTask?.stage_owners.map((s) => [s.stage, s.user.user_id]) ?? [])
+    const [stageOwners, setStageOwners] = useState<Partial<StageOwners>>(initialOwners)
     const [members, setMembers] = useState<{ projectId: number; list: Member[] } | null>(null)
 
     useEffect(() => {
@@ -100,6 +106,11 @@ function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }:
     function changeProject(value: string) {
         setProjectId(value ? Number(value) : null)
         setAssigneeIds([])
+        setStageOwners({})
+    }
+
+    function changeStageOwner(stage: Stage, value: string) {
+        setStageOwners((prev) => ({ ...prev, [stage]: value ? Number(value) : undefined }))
     }
 
     function toggleAssignee(id: number) {
@@ -110,6 +121,12 @@ function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }:
         e.preventDefault()
         const newErrors: string[] = []
         if (!title.trim()) newErrors.push('Titel darf nicht leer sein.')
+
+        const stagesChanged = !isEdit || projectId !== initialTask.project_id || stages.some((s) => stageOwners[s] !== initialOwners[s])
+        if (isRelay && stagesChanged) {
+            if (projectId === null) newErrors.push('Eine Staffel braucht ein Projekt.')
+            else if (stages.some((s) => stageOwners[s] === undefined)) newErrors.push('Bitte wähle für jede Etappe eine Person.')
+        }
         if (newErrors.length > 0) {
             setErrors(newErrors)
             return
@@ -124,6 +141,7 @@ function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }:
             createdAt: new Date().toISOString(),
             projectId,
             assigneeIds,
+            stageOwners: isRelay && stagesChanged ? stageOwners as StageOwners : null,
         })
     }
 
@@ -155,6 +173,28 @@ function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }:
                 </div>
 
                 <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
+                    {!isEdit && (
+                        <fieldset className="flex flex-col gap-2">
+                            <legend className={`${labelClass} mb-2`}>Art</legend>
+                            <div className="grid grid-cols-2 gap-2">
+                                {[{ label: 'Einfach', relay: false }, { label: 'Staffel', relay: true }].map(({ label, relay }) => (
+                                    <button
+                                        key={label}
+                                        type="button"
+                                        aria-pressed={isRelay === relay}
+                                        onClick={() => setIsRelay(relay)}
+                                        className={`${choiceClass} ${isRelay === relay ? 'border-sky-400/60 bg-sky-400/15 text-sky-200' : choiceIdle}`}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
+                            <p className="text-sm text-gray-500">
+                                {isRelay ? 'Läuft durch vier Etappen, jede hat eine Person.' : 'Eine normale Aufgabe ohne Etappen.'}
+                            </p>
+                        </fieldset>
+                    )}
+
                     <label className="flex flex-col gap-2">
                         <span className={labelClass}>Titel *</span>
                         <input
@@ -196,7 +236,7 @@ function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }:
                         </div>
                     </fieldset>
 
-                    {isEdit && (
+                    {isEdit && !isRelay && (
                         <fieldset className="flex flex-col gap-2">
                             <legend className={`${labelClass} mb-2`}>Status</legend>
                             <div className="grid grid-cols-3 gap-2">
@@ -217,13 +257,13 @@ function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }:
                     )}
 
                     <label className="flex flex-col gap-2">
-                        <span className={labelClass}>Projekt</span>
+                        <span className={labelClass}>{isRelay ? 'Projekt *' : 'Projekt'}</span>
                         <select
                             value={projectId ?? ''}
                             onChange={(e) => changeProject(e.target.value)}
                             className={`${inputClass} [color-scheme:dark]`}
                         >
-                            <option value="">Kein Projekt</option>
+                            <option value="">{isRelay ? 'Projekt wählen' : 'Kein Projekt'}</option>
                             {projectOptions.map((p) => (
                                 <option key={p.project_id} value={p.project_id}>
                                     {p.project_name}{p.status === 'inactive' ? ' (deaktiviert)' : ''}
@@ -232,32 +272,59 @@ function TaskModal({ onClose, onSave, initialTask, projects, defaultProjectId }:
                         </select>
                     </label>
 
-                    <fieldset className="flex flex-col gap-2">
-                        <legend className={`${labelClass} mb-2`}>Zuständig</legend>
-                        {projectId === null ? (
-                            <p className="text-sm text-gray-500">Zuständige gibt es nur in Projekten. Wähle zuerst ein Projekt.</p>
-                        ) : projectMembers === null ? (
-                            <p className="text-sm text-gray-500">Mitglieder werden geladen …</p>
-                        ) : (
-                            <div className="flex flex-wrap gap-2">
-                                {projectMembers.map((m) => {
-                                    const active = assigneeIds.includes(m.user_id)
-                                    return (
-                                        <button
-                                            key={m.user_id}
-                                            type="button"
-                                            aria-pressed={active}
-                                            onClick={() => toggleAssignee(m.user_id)}
-                                            className={`${choiceClass} justify-start py-1.5 pl-1.5 ${active ? 'border-sky-400/60 bg-sky-400/15 text-sky-200' : choiceIdle}`}
+                    {isRelay ? (
+                        <fieldset className="flex flex-col gap-2">
+                            <legend className={`${labelClass} mb-2`}>Wer macht welche Etappe? *</legend>
+                            {projectId === null ? (
+                                <p className="text-sm text-gray-500">Wähle zuerst ein Projekt.</p>
+                            ) : projectMembers === null ? (
+                                <p className="text-sm text-gray-500">Mitglieder werden geladen …</p>
+                            ) : (
+                                stages.map((stage, i) => (
+                                    <label key={stage} className="flex items-center gap-3">
+                                        <span className="w-28 shrink-0 text-sm text-gray-400">{i + 1}. {stageLabels[stage]}</span>
+                                        <select
+                                            value={stageOwners[stage] ?? ''}
+                                            onChange={(e) => changeStageOwner(stage, e.target.value)}
+                                            className={`${inputClass} min-w-0 py-2.5 [color-scheme:dark]`}
                                         >
-                                            <Avatar user={m} />
-                                            {displayName(m)}
-                                        </button>
-                                    )
-                                })}
-                            </div>
-                        )}
-                    </fieldset>
+                                            <option value="">Person wählen</option>
+                                            {projectMembers.map((m) => (
+                                                <option key={m.user_id} value={m.user_id}>{displayName(m)}</option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                ))
+                            )}
+                        </fieldset>
+                    ) : (
+                        <fieldset className="flex flex-col gap-2">
+                            <legend className={`${labelClass} mb-2`}>Zuständig</legend>
+                            {projectId === null ? (
+                                <p className="text-sm text-gray-500">Zuständige gibt es nur in Projekten. Wähle zuerst ein Projekt.</p>
+                            ) : projectMembers === null ? (
+                                <p className="text-sm text-gray-500">Mitglieder werden geladen …</p>
+                            ) : (
+                                <div className="flex flex-wrap gap-2">
+                                    {projectMembers.map((m) => {
+                                        const active = assigneeIds.includes(m.user_id)
+                                        return (
+                                            <button
+                                                key={m.user_id}
+                                                type="button"
+                                                aria-pressed={active}
+                                                onClick={() => toggleAssignee(m.user_id)}
+                                                className={`${choiceClass} justify-start py-1.5 pl-1.5 ${active ? 'border-sky-400/60 bg-sky-400/15 text-sky-200' : choiceIdle}`}
+                                            >
+                                                <Avatar user={m} />
+                                                {displayName(m)}
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+                            )}
+                        </fieldset>
+                    )}
 
                     <label className="flex flex-col gap-2">
                         <span className={labelClass}>Fälligkeitsdatum</span>
