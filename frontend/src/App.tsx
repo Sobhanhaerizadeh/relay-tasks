@@ -24,11 +24,11 @@ function App() {
         </ProtectedRoute>
       }>
         <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/aufgaben" element={<ComingSoon title="Aufgaben" Icon={ListIcon} description="Alle Aufgaben als Liste, mit Suche und Filtern." />} />
+        <Route path="/aufgaben" element={<ComingSoon title="Aufgaben" badge="Kommt in Phase 8" Icon={ListIcon} description="Alle Aufgaben als Liste, mit Suche und Filtern." />} />
         <Route path="/projekte" element={<Projects />} />
         <Route path="/team" element={<Team />} />
-        <Route path="/reports" element={<ComingSoon title="Reports" Icon={ChartIcon} description="Wie lange Aufgaben in jeder Phase bleiben und wo es hakt." />} />
-        <Route path="/einstellungen" element={<ComingSoon title="Einstellungen" Icon={SettingsIcon} description="Profil, Passwort und Rollen verwalten." />} />
+        <Route path="/reports" element={<ComingSoon title="Reports" badge="Kommt später" Icon={ChartIcon} description="Wie lange Aufgaben in jeder Phase bleiben und wo es hakt." />} />
+        <Route path="/einstellungen" element={<ComingSoon title="Einstellungen" badge="Kommt in Phase 8" Icon={SettingsIcon} description="Profil, Passwort und Rollen verwalten." />} />
       </Route>
     </Routes>
   );

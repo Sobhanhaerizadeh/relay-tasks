@@ -220,6 +220,20 @@ function Dashboard() {
         setEditingTask(null)
     }
 
+    function canChangeStatus(task: ApiTask) {
+        return isAdmin || task.owner_id === myId || task.assignees.some((a) => a.user_id === myId)
+    }
+
+    async function handleStatusChange(task: ApiTask, status: TaskStatus) {
+        setError('')
+        try {
+            const updated = await updateTask(task.task_id, { status })
+            setTasks((prev) => prev.map((t) => (t.task_id === updated.task_id ? updated : t)))
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Status konnte nicht geändert werden.')
+        }
+    }
+
     // Aufgabe löschen
     async function handleDelete(id: number) {
         if (!confirm('Aufgabe wirklich löschen?')) return
@@ -348,9 +362,9 @@ function Dashboard() {
                                         return (
                                             <li
                                                 key={task.task_id}
-                                                // Admin klickt irgendwo auf die Karte → auswählen (außer auf Checkbox und Buttons)
+                                                // Admin klickt irgendwo auf die Karte → auswählen (außer auf Checkbox, Status und Buttons)
                                                 onClick={(e) => {
-                                                    if (isAdmin && !(e.target as HTMLElement).closest('button, input')) {
+                                                    if (isAdmin && !(e.target as HTMLElement).closest('button, input, select')) {
                                                         toggleSelect(task.task_id)
                                                     }
                                                 }}
@@ -425,6 +439,19 @@ function Dashboard() {
                                                         <span className="pl-1 font-mono text-gray-600">#{task.task_id}</span>
                                                     </div>
                                                 </div>
+
+                                                {canChangeStatus(task) && (
+                                                    <select
+                                                        value={task.status}
+                                                        onChange={(e) => handleStatusChange(task, e.target.value as TaskStatus)}
+                                                        aria-label={`Status von Aufgabe #${task.task_id}`}
+                                                        className={`mt-3 cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-medium transition [color-scheme:dark] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 ${col.header}`}
+                                                    >
+                                                        {columns.map((c) => (
+                                                            <option key={c.status} value={c.status} className="bg-gray-900 text-gray-200">{c.label}</option>
+                                                        ))}
+                                                    </select>
+                                                )}
                                             </li>
                                         )
                                     })}
