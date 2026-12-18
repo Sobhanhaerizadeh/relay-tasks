@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from core.dependencies import get_current_user, require_admin
 from core.roles import is_admin
 from database import get_db
-from models import Project, ProjectAssignee, Task, TaskAssignee, User
+from models import Project, ProjectAssignee, Task, TaskAssignee, TaskStage, User
 from schemas.project import MemberAdd, MemberOut, ProjectCreate, ProjectOut, ProjectUpdate
 
 
@@ -237,7 +237,8 @@ def delete_project(
 
     # SQLite does not enforce foreign keys, so clean up references manually
     db.execute(delete(TaskAssignee).where(TaskAssignee.task_id.in_(tasks_of(project_id))))
-    db.execute(update(Task).where(Task.project_id == project_id).values(project_id=None))
+    db.execute(delete(TaskStage).where(TaskStage.task_id.in_(tasks_of(project_id))))
+    db.execute(update(Task).where(Task.project_id == project_id).values(project_id=None, stage=None, stage_since=None))
     db.execute(delete(ProjectAssignee).where(ProjectAssignee.project_id == project_id))
     db.delete(project)
     db.commit()
@@ -319,4 +320,5 @@ def remove_member(
     # Keep the row for history, only mark when the person left
     member.left_at = datetime.now(timezone.utc)
     db.execute(delete(TaskAssignee).where(TaskAssignee.user_id == user_id, TaskAssignee.task_id.in_(tasks_of(project_id))))
+    db.execute(delete(TaskStage).where(TaskStage.user_id == user_id, TaskStage.task_id.in_(tasks_of(project_id))))
     db.commit()
