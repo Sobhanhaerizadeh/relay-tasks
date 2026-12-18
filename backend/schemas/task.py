@@ -6,6 +6,17 @@ from schemas.user import UserPublic
 # Nur diese drei Werte sind erlaubt
 Priority = Literal["low", "medium", "high"]
 Status = Literal["open", "in_progress", "done"]
+Stage = Literal["analysis", "implementation", "review", "approval"]
+
+
+class StageOwners(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    analysis: int
+    implementation: int
+    review: int
+    approval: int
+
 
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
@@ -14,6 +25,7 @@ class TaskCreate(BaseModel):
     due_date: date | None = None
     project_id: int | None = None
     assignee_ids: list[int] = []
+    stage_owners: StageOwners | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -24,6 +36,14 @@ class TaskUpdate(BaseModel):
     due_date: date | None = None
     project_id: int | None = None
     assignee_ids: list[int] = None
+    stage_owners: StageOwners = None
+
+
+class StageOwnerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    stage: Stage
+    user: UserPublic
 
 
 class TaskOut(BaseModel):
@@ -39,3 +59,6 @@ class TaskOut(BaseModel):
     created_at: datetime
     project_id: int | None
     assignees: list[UserPublic]
+    stage: Stage | None
+    stage_since: datetime | None
+    stage_owners: list[StageOwnerOut]

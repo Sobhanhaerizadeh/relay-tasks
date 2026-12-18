@@ -1,11 +1,12 @@
+from datetime import datetime, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from core.dependencies import get_current_user, require_admin
 from core.roles import is_admin
 from database import get_db
-from models import Project, ProjectAssignee, Task, User
+from models import STAGES, Project, ProjectAssignee, Task, TaskEvent, TaskStage, User
 from schemas.task import TaskCreate, TaskUpdate, TaskOut
 
 
@@ -34,6 +35,27 @@ def check_assignment(project_id: int | None, assignee_ids: list[int], db: Sessio
         raise HTTPException(status_code=422, detail="Zuständige müssen aktive Mitglieder des Projekts sein")
 
     return list(db.scalars(select(User).where(User.user_id.in_(assignee_ids))))
+
+def set_stage_owners(task: Task, project_id: int | None, stage_owners: dict[str, int], db: Session):
+    if project_id is None:
+        raise HTTPException(status_code=422, detail="Staffel-Aufgaben brauchen ein Projekt")
+
+    users = {u.user_id: u for u in check_assignment(project_id, list(stage_owners.values()), db)}
+    task.stage_owners = [TaskStage(stage=stage, user_id=user_id) for stage, user_id in stage_owners.items()]
+    # In a relay task, assignees is always exactly the person whose turn it is
+    task.assignees = [users[stage_owners[task.stage]]]
+
+def update_relay_task(task: Task, values: dict, stage_owners: dict[str, int] | None, db: Session):
+    if "assignee_ids" in values:
+        raise HTTPException(status_code=422, detail="Bei Staffel-Aufgaben bestimmen die Etappen, wer zuständig ist")
+    if values.get("status") == "done" and task.status != "done":
+        raise HTTPException(status_code=422, detail="Staffel-Aufgaben werden erst mit der letzten Übergabe erledigt")
+
+    project_id = values.get("project_id", task.project_id)
+    if project_id != task.project_id and stage_owners is None:
+        raise HTTPException(status_code=422, detail="Beim Projektwechsel müssen alle Etappen neu besetzt werden")
+    if stage_owners is not None:
+        set_stage_owners(task, project_id, stage_owners, db)
 
 def check_edit_rights(task: Task, values: dict, user: User, db: Session):
     if is_admin(user, db):
@@ -76,9 +98,27 @@ def create_task(
     db: Session = Depends(get_db),
 ):
     # owner_id kommt immer vom eingeloggten User, nie vom Frontend
-    assignees = check_assignment(task.project_id, task.assignee_ids, db)
-    new_task = Task(**task.model_dump(exclude={"assignee_ids"}), owner_id=current_user.user_id, assignees=assignees)
-    db.add(new_task)
+    new_task = Task(**task.model_dump(exclude={"assignee_ids", "stage_owners"}), owner_id=current_user.user_id)
+
+    if task.stage_owners is None:
+        new_task.assignees = check_assignment(task.project_id, task.assignee_ids, db)
+        db.add(new_task)
+    else:
+        if task.assignee_ids:
+            raise HTTPException(status_code=422, detail="Bei Staffel-Aufgaben bestimmen die Etappen, wer zuständig ist")
+        new_task.stage = STAGES[0]
+        new_task.stage_since = datetime.now(timezone.utc)
+        set_stage_owners(new_task, task.project_id, task.stage_owners.model_dump(), db)
+        db.add(new_task)
+        db.flush()  # assigns task_id
+        db.add(TaskEvent(
+            task_id=new_task.task_id,
+            actor_id=current_user.user_id,
+            kind="start",
+            to_stage=new_task.stage,
+            to_user_id=new_task.assignees[0].user_id,
+        ))
+
     db.commit()
     db.refresh(new_task)
     return new_task
@@ -100,7 +140,13 @@ def update_task(
 
     values = changes.model_dump(exclude_unset=True)
     check_edit_rights(task, values, current_user, db)
-    if "project_id" in values or "assignee_ids" in values:
+    stage_owners = values.pop("stage_owners", None)
+
+    if task.stage is not None:
+        update_relay_task(task, values, stage_owners, db)
+    elif stage_owners is not None:
+        raise HTTPException(status_code=422, detail="Etappen gibt es nur bei Staffel-Aufgaben")
+    elif "project_id" in values or "assignee_ids" in values:
         project_id = values.get("project_id", task.project_id)
         assignee_ids = values.pop("assignee_ids", [u.user_id for u in task.assignees])
         task.assignees = check_assignment(project_id, assignee_ids, db)
@@ -126,5 +172,6 @@ def delete_task(
     if task is None:
         raise HTTPException(status_code=404, detail="Aufgabe nicht gefunden")
 
+    db.execute(delete(TaskEvent).where(TaskEvent.task_id == task_id))
     db.delete(task)
     db.commit()
